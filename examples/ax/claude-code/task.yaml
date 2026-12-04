@@ -37,7 +37,7 @@ spec:
   profile:
     # ax-task-runner + claude CLI (build-images.yaml). The task calls claude
     # itself through commands: rc1's spec.config runner never starts.
-    image: "ghcr.io/yurifrl/ax/claude-code:v0.4.0-rc.1@sha256:31e6ff4f70c99d8d9a555ce31a94ef038b7f47fc8fc4175e39478018c6baa437"
+    image: "ghcr.io/yurifrl/ax/claude-code:v0.4.0-rc.1@sha256:1f2297a7ead80607bacc20134f703da0283a7233a5dcff38daa228b849c121e3"
     resources: { limits: { cpu: "1", memory: 2Gi } }
   # Runs in the workspace root (/workspace, the cloned repo).
   commands:

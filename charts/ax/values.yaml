@@ -18,7 +18,7 @@ images:
   # ${AX_SERVER_IMAGE}). Pin the digest the workflow prints once it ran.
   server:
     repository: ghcr.io/yurifrl/ax/ax-server
-    tag: "v0.4.0-rc.1@sha256:6c877c6469603e277c38dc8a41ba5b46c714e51a47f8c895a238cb996974dd57"
+    tag: "v0.4.0-rc.1@sha256:97c49a8d66da018608bfaad790aebe8ebdcbe495e963d8cab43e20b65624fc37"
   # -- Default task image (AX_DEFAULT_TASK_IMAGE) for Tasks whose
   # spec.profile names no image: upstream Dockerfile.task-runner (python slim
   # + git/curl/ssh + /usr/local/bin/ax-task-runner), built by the same
@@ -26,7 +26,7 @@ images:
   # (gcr.io/ax-substrate/ate-images/ax-task-runner).
   taskRunner:
     repository: ghcr.io/yurifrl/ax/ax-task-runner
-    tag: "v0.4.0-rc.1@sha256:062909bcca0784b0a3af0b02cbac7b4478b0ac67bc0f4577c14544c8abfbbc38"
+    tag: "v0.4.0-rc.1@sha256:908ecf38c6c8279f0fb9d3a368c5dee93bf6ba2937f7c2ca861b6471df5b1dde"
   # -- Optional digest-pinned runner volume image (AX_RUNNER_VOLUME_IMAGE,
   # Dockerfile.runner-volume) mounted read-only into task containers. Empty
   # runs the runner baked into each task image.
