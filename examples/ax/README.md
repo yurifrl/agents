@@ -40,6 +40,12 @@ to start** on this substrate — a correct `alpine@sha256:…` digest still dies
 with `runsc start: exit status 128` — while **ghcr.io images run**. The
 examples therefore use the platform's image, `ghcr.io/yurifrl/omp-remote-agents`
 (single-arch manifest digest, the running `omp-remote-*` tasks' image).
+Architecture: that digest is one platform only, so it runs only on nodes of that
+architecture. Sandboxes can land on any `ate.dev/substrate=true` node (amd64 or
+arm64), so for arm64 nodes use a multi-arch index digest: the `claude-code`,
+`ax-task-runner` and `ax-server` images are published multi-arch, and the digests
+in `claude-code/task.yaml` must be re-pinned to the new index after the build
+workflow runs.
 
 Model credentials: the ExternalSecret contract (`charts/ax` →
 `gemini-api-secret` / `GEMINI_API_KEY`) injects the provider key into every

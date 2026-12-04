@@ -3,9 +3,9 @@ ax
 {{- end -}}
 
 {{/*
-nodeSelector for every ax pod template. Images are linux/amd64-only (ko
-single-arch builds) and the target cluster is mixed-arch, so pin to amd64
-unless overridden.
+nodeSelector for every ax pod template. Defaults to amd64 when `nodeSelector`
+is absent (legacy default from the single-arch image builds); the images are
+now multi-arch, so profiles set `nodeSelector: {}` to run anywhere.
 */}}
 {{- define "ax.nodeSelector" -}}
 {{- $sel := dict "kubernetes.io/arch" "amd64" -}}

@@ -164,7 +164,7 @@ imagePullSecrets: []
 # -- Pod affinity for all ax workloads (ax-server, ax-postgres).
 affinity: {}
 
-# -- Pod nodeSelector for all ax workloads. ax-server/ax-task-runner are
-# linux/amd64-only builds (the workflow passes --platform=linux/amd64); when
-# this key is ABSENT the helper defaults every pod to kubernetes.io/arch:
-# amd64. Set it to {} to opt out.
+# -- Pod nodeSelector for all ax workloads. The images are built multi-arch
+# (amd64 + arm64) by the workflow; when this key is ABSENT the helper still
+# defaults every pod to kubernetes.io/arch: amd64 (legacy default). Set it to
+# {} to opt out.
