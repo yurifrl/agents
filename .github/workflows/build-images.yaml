@@ -14,6 +14,11 @@ name: Build upstream images to ghcr
 #
 # The workflow's own GITHUB_TOKEN (packages: write) is the only credential.
 #
+# Every image is multi-arch (linux/amd64 + linux/arm64) so sandboxes can run on
+# the home cluster's arm64 nodes: ax-server (ko), ax-task-runner (buildx with
+# QEMU, just apt + a Go binary) and claude-code (one native build per arch,
+# merged into a manifest list, because the claude installer aborts under QEMU).
+#
 # Charts reference the results (official naming: <registry>/<repo>/<component>):
 #   ghcr.io/yurifrl/ax/<name>:<ax_version>     (ax, `make deploy` layout)
 # Packages are public (flipped once after the first push).
@@ -30,11 +35,14 @@ permissions:
   contents: read
   packages: write
 
+env:
+  GHCR: ghcr.io/${{ github.repository_owner }}
+
 jobs:
   build:
+    name: ax-server + ax-task-runner
     runs-on: ubuntu-latest
     env:
-      GHCR: ghcr.io/${{ github.repository_owner }}
       # ax/go.mod pins a newer go than setup-go may install; setup-ko exports
       # GOTOOLCHAIN=local (overriding this), so the ax build step re-exports
       # auto itself.
@@ -52,11 +60,15 @@ jobs:
         with:
           go-version-file: ax/go.mod
 
-      - name: Install crane
-        run: go install github.com/google/go-containerregistry/cmd/crane@latest
-
       - name: Install ko
         uses: ko-build/setup-ko@v0.9
+
+      # QEMU + buildx build the arm64 half of the task-runner image (apt only).
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to ghcr
         uses: docker/login-action@v4
@@ -65,9 +77,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # --platform=linux/amd64: ko defaults also build the base image's other
-      # platforms, and their digest-tagged index PUTs are what ghcr DENIED in
-      # earlier runs. The charts pin arch: amd64 anyway.
+      # --platform=linux/amd64,linux/arm64 (explicit): ko's default also builds
+      # the base image's other platforms, and their digest-tagged index PUTs are
+      # what ghcr DENIED in earlier runs.
       - name: Build ax images
         env:
           AX_REF: ${{ inputs.ax_version }}
@@ -78,7 +90,6 @@ jobs:
           # overrides it.
           export GOTOOLCHAIN=auto
           AX="${GHCR}/ax"
-          MOD=github.com/google/ax
           TAG="${AX_REF}"
           # ax-server is a plain ko binary image. The task-runner is NOT:
           # ax's guest command is /usr/local/bin/ax-task-runner (not ko's
@@ -91,24 +102,88 @@ jobs:
           # default md5-suffixed name is a separate ghcr package this repo's
           # token has no write access to.
           (cd ax && KO_DOCKER_REPO="$AX" ko build -B --sbom=none --platform=linux/amd64,linux/arm64 -t "$TAG" ./cmd/ax-server)
-          (cd ax && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o bin/linux_amd64/ax-task-runner ./cmd/ax-task-runner)
-          (cd ax && docker build --platform linux/amd64 --build-arg TARGETARCH=amd64 -t "$AX/ax-task-runner:$TAG" -f Dockerfile.task-runner .)
-          docker push "$AX/ax-task-runner:$TAG"
-          # Claude Code image: the task-runner above plus the claude CLI (a real
-          # 0755 binary in /usr/local/bin: tasks may run as non-root and can't
-          # follow a symlink into /root), keeping
-          # the DEFAULT runner. Upstream's claude-code-runner (Dockerfile.claude-code)
-          # never enters pull mode at v0.4.0-rc.1, so it never claims its
-          # assignment from ax-server and hangs. Tasks call claude via
-          # spec.commands instead of spec.config. Built amd64-native (the
-          # claude installer aborts under qemu).
-          printf '%s\n' \
-            "FROM $AX/ax-task-runner:$TAG" \
-            'RUN curl -fsSL https://claude.ai/install.sh | bash -s -- latest && install -m 0755 "$(readlink -f /root/.local/bin/claude)" /usr/local/bin/claude && rm -rf /root/.local/share/claude /root/.local/bin/claude && /usr/local/bin/claude --version' \
-            'ENV IS_SANDBOX=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1' \
-            > /tmp/Dockerfile.claude-code
-          docker build --platform linux/amd64 -t "$AX/claude-code:$TAG" -f /tmp/Dockerfile.claude-code /tmp
-          docker push "$AX/claude-code:$TAG"
+          # Dockerfile.task-runner copies bin/linux_${TARGETARCH}/ax-task-runner,
+          # so cross-compile one binary per arch (no QEMU for Go).
+          for arch in amd64 arm64; do
+            (cd ax && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "bin/linux_${arch}/ax-task-runner" ./cmd/ax-task-runner)
+          done
+          (cd ax && docker buildx build --platform linux/amd64,linux/arm64 -t "$AX/ax-task-runner:$TAG" -f Dockerfile.task-runner --push .)
+
+  # Claude Code image: the task-runner plus the claude CLI (a real 0755 binary
+  # in /usr/local/bin: tasks may run as non-root and can't follow a symlink
+  # into /root), keeping the DEFAULT runner. Upstream's claude-code-runner
+  # (Dockerfile.claude-code) never enters pull mode at v0.4.0-rc.1, so it never
+  # claims its assignment from ax-server and hangs. Tasks call claude via
+  # spec.commands instead of spec.config.
+  # Built natively once per arch (the claude installer aborts under QEMU); each
+  # runner pushes claude-code:<tag>-<arch>, then `claude-code-manifest` merges
+  # them into claude-code:<tag>. FROM resolves the matching arch of the
+  # multi-arch task-runner index above.
+  claude-code:
+    name: claude-code (${{ matrix.arch }})
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Log in to ghcr
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push claude-code
+        env:
+          AX_REF: ${{ inputs.ax_version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          AX="${GHCR}/ax"
+          cat > Dockerfile.claude-code <<EOF
+          FROM $AX/ax-task-runner:$AX_REF
+          RUN curl -fsSL https://claude.ai/install.sh | bash -s -- latest && install -m 0755 "\$(readlink -f /root/.local/bin/claude)" /usr/local/bin/claude && rm -rf /root/.local/share/claude /root/.local/bin/claude && /usr/local/bin/claude --version
+          ENV IS_SANDBOX=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
+          EOF
+          docker build --platform "linux/$ARCH" -t "$AX/claude-code:$AX_REF-$ARCH" -f Dockerfile.claude-code .
+          docker push "$AX/claude-code:$AX_REF-$ARCH"
+
+  claude-code-manifest:
+    name: claude-code manifest
+    needs: claude-code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to ghcr
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge per-arch images into claude-code:<tag>
+        env:
+          AX_REF: ${{ inputs.ax_version }}
+        run: |
+          set -euo pipefail
+          IMG="${GHCR}/ax/claude-code"
+          docker buildx imagetools create -t "$IMG:$AX_REF" "$IMG:$AX_REF-amd64" "$IMG:$AX_REF-arm64"
+
+  verify:
+    name: Verify published images
+    needs: claude-code-manifest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to ghcr
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify published images
         env:
@@ -118,12 +193,12 @@ jobs:
           fail=0
           for ref in "ax/ax-server:$AX_REF" "ax/ax-task-runner:$AX_REF" "ax/claude-code:$AX_REF"; do
             img="$GHCR/$ref"
-            # Index manifests: arch per entry in .manifests[].platform.
-            # Single manifests (ko output): arch lives in the config blob.
-            archs=$(crane manifest "$img" | jq -r 'if .manifests then [.manifests[].platform.architecture] | unique | join(",") else "" end')
-            if [ -z "$archs" ]; then archs=$(crane config "$img" | jq -r .architecture); fi
-            case "$archs" in *amd64*) : ;; *) echo "MISSING amd64: $img (archs=$archs)"; fail=1 ;; esac
+            # All three are index manifests: arch per entry in .manifests[].platform.
+            archs=$(docker buildx imagetools inspect --raw "$img" | jq -r '[.manifests[]?.platform.architecture] | unique | join(",")')
+            for want in amd64 arm64; do
+              case "$archs" in *"$want"*) : ;; *) echo "MISSING $want: $img (archs=$archs)"; fail=1 ;; esac
+            done
             # Print the digest to pin in charts/ax/values.yaml (images.*.tag).
-            echo "ok $img ($archs) $(crane digest "$img")"
+            echo "ok $img ($archs) $(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$img")"
           done
           exit $fail
