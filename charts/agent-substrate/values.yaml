@@ -353,6 +353,6 @@ validatingAdmissionPolicy:
 
 # -- Pod nodeSelector for every workload. When this key is ABSENT the helper
 # defaults every pod to kubernetes.io/arch: amd64 (the v1.0 images are
-# multi-arch; the pin keeps the control plane next to the amd64 data plane). Set it to {} to opt out entirely on
-# single-arch (e.g. arm64) clusters. NOTE: YAML merge means {} here overrides
+# multi-arch; the pin is only a legacy default). Set it to {} to opt out on
+# arm64 or mixed-arch clusters (the talos profile does). NOTE: YAML merge means {} here overrides
 # cleanly only because the key is not defined in this file.

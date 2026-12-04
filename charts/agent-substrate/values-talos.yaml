@@ -5,8 +5,20 @@
 # Image distribution: substrate components are the upstream v1.0.1 release
 # images (ghcr.io/agent-substrate/substrate/*, multi-arch, digest-pinned in
 # values.yaml); infra images are official upstream references. No pull secret
-# needed. Workloads stay on amd64 via the chart's default nodeSelector (dell01
-# is the only ate.dev/substrate node).
+# needed. No arch pin (nodeSelector: {} below): control-plane pods run on any
+# node; the data plane (atelet + gvisor workers) runs on the nodes labelled
+# ate.dev/substrate=true (nostos nodeLabels), amd64 or arm64.
+
+# Opt out of the chart's default kubernetes.io/arch: amd64 pin.
+nodeSelector: {}
+
+workers:
+  gvisor:
+    # The worker pod needs atelet's host socket (/var/lib/ate/worker-support.sock),
+    # so it must land on a node that runs atelet. Without the arch pin the
+    # default would be "anywhere"; select the same label atelet does.
+    nodeSelector:
+      ate.dev/substrate: "true"
 
 images:
   postgres:
@@ -29,8 +41,8 @@ postgres:
   resources:
     requests:
       cpu: 250m
-      # dell01 (sole amd64 worker, 6Gi allocatable) runs crossplane + istio
-      # at ~97% of allocatable; a 256Mi request cannot schedule. Limit stays 2Gi.
+      # Home workers have ~6Gi allocatable and run close to it; a 256Mi
+      # request can fail to schedule. Limit stays 2Gi.
       memory: 128Mi
     limits:
       cpu: "2"
@@ -79,7 +91,7 @@ ateapi:
   # rustfs bucket the bucket-init Job creates (templates/rustfs.yaml).
   snapshotLocation: s3://ate-snapshots/
 
-# dell01 is tight on memory: one idp replica is enough for a single-node
+# Home nodes are tight on memory: one idp replica is enough for a single-node
 # substrate (ax's local installer also runs one).
 idpServer:
   replicas: 1

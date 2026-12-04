@@ -13,7 +13,7 @@ atelet:
     # (Apple container registry proxy) is rewritten so actors can pull.
     - --localhost-registry-replacement=127.0.0.1:5000
 
-# Cluster substrate is Talos (amd64 dell01 is the only ate.dev/substrate node):
+# Cluster substrate is Talos (nodes labelled ate.dev/substrate=true):
 # gVisor assets must match the node architecture for real. The older aarch64
 # under `amd64` mapping was for the retired Apple Container substrate and
 # shipped an arm64 runsc to amd64 nodes (runsc exec format error) plus an
