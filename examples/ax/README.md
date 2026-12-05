@@ -4,7 +4,7 @@ Runnable `ax apply -f <file>` examples for the home-lab ax substrate. Each file
 is self-contained; run them in order for the full tour.
 
 ```bash
-export AX_SERVER=http://ax.syscd.tech:18080   # or let the CLI auto-detect
+export AX_SERVER=http://ax.syscd.space:18080   # or let the CLI auto-detect
 ```
 
 | File | Demonstrates |

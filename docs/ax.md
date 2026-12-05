@@ -16,23 +16,23 @@ paths:
 
 | Path | `AX_SERVER` | Who |
 |---|---|---|
-| Gateway h2c (default) | `http://ax.syscd.tech:18080` | machines in the tailnet |
+| Gateway h2c (default) | `http://ax.syscd.space:18080` | machines in the tailnet |
 | kubectl tunnel | unset — auto-connects | machines outside the tailnet |
 
 Server resolution order: `--server` flag → `$AX_SERVER` → tunnel → `http://localhost:8080`.
 
 ```bash
 # Tailnet machine (recommended)
-export AX_SERVER=http://ax.syscd.tech:18080
+export AX_SERVER=http://ax.syscd.space:18080
 
 # Outside the tailnet — CLI spawns a port-forward on first command
 ax get tasks
 ```
 
-- Port 18080 is plaintext h2c, routed only for `ax.syscd.tech` on the
+- Port 18080 is plaintext h2c, routed only for `ax.syscd.space` on the
   tailscale gateway — never on the public cloudflare domains (the API has no
   auth).
-- `https://ax.syscd.tech:443` works for `curl`, but **not** for the CLI
+- `https://ax.syscd.space:443` works for `curl`, but **not** for the CLI
   (insecure client + TLS listener → `error reading server preface:
   connection reset by peer`).
 - A stale tunnel shows in `ax tunnel list` as `Stale / Not responding`;
@@ -41,7 +41,7 @@ ax get tasks
 ## Commands
 
 ```bash
-export AX_SERVER=http://ax.syscd.tech:18080
+export AX_SERVER=http://ax.syscd.space:18080
 
 ax get tasks                 # list tasks
 ax get task <name>           # full task spec
@@ -98,7 +98,7 @@ models select the LLM provider (`gemini-flash` → google, key from ExternalSecr
 ## Troubleshooting
 
 - **`error reading server preface ... connection reset by peer`** — the CLI
-  dialed TLS. Set `AX_SERVER=http://ax.syscd.tech:18080` (scheme `http://`,
+  dialed TLS. Set `AX_SERVER=http://ax.syscd.space:18080` (scheme `http://`,
   port `18080`).
 - **CLI hangs / no tunnel, no server** — auto-detect failed: check
   `kubectl config current-context` is `admin@talos-default`, or set
