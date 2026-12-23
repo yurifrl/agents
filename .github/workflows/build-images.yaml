@@ -29,7 +29,7 @@ on:
       ax_version:
         description: google/ax ref (tag or commit) to build
         required: true
-        default: v0.4.0-rc.1
+        default: v0.4.0-rc.3
 
 permissions:
   contents: read
@@ -41,6 +41,8 @@ env:
 jobs:
   build:
     name: ax-server + ax-task-runner
+    outputs:
+      volume: ${{ steps.images.outputs.volume }}
     runs-on: ubuntu-latest
     env:
       # ax/go.mod pins a newer go than setup-go may install; setup-ko exports
@@ -81,6 +83,7 @@ jobs:
       # the base image's other platforms, and their digest-tagged index PUTs are
       # what ghcr DENIED in earlier runs.
       - name: Build ax images
+        id: images
         env:
           AX_REF: ${{ inputs.ax_version }}
         run: |
@@ -91,30 +94,24 @@ jobs:
           export GOTOOLCHAIN=auto
           AX="${GHCR}/ax"
           TAG="${AX_REF}"
-          # ax-server is a plain ko binary image. The task-runner is NOT:
-          # ax's guest command is /usr/local/bin/ax-task-runner (not ko's
-          # /ko-app/<name>), and the runner needs git/curl/ssh at runtime —
-          # upstream's Dockerfile.task-runner + Makefile `images` assemble
-          # exactly that. (google/ax main renamed it ax-runner after
-          # v0.4.0-rc.1; this step targets refs that still ship
-          # cmd/ax-task-runner.)
-          # -B (base import path) publishes straight to $AX/ax-server; the
-          # default md5-suffixed name is a separate ghcr package this repo's
-          # token has no write access to.
-          (cd ax && KO_DOCKER_REPO="$AX" ko build -B --sbom=none --platform=linux/amd64,linux/arm64 -t "$TAG" ./cmd/ax-server)
-          # Dockerfile.task-runner copies bin/linux_${TARGETARCH}/ax-task-runner,
-          # so cross-compile one binary per arch (no QEMU for Go).
+          cd ax
+          # Keep the existing public task image repository across the upstream rename.
+          runner=task-runner
+          if [[ -f Dockerfile.runner ]]; then
+            runner=runner
+          fi
           for arch in amd64 arm64; do
-            (cd ax && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "bin/linux_${arch}/ax-task-runner" ./cmd/ax-task-runner)
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "bin/linux_${arch}/ax-$runner" "./cmd/ax-$runner"
           done
-          (cd ax && docker buildx build --platform linux/amd64,linux/arm64 -t "$AX/ax-task-runner:$TAG" -f Dockerfile.task-runner --push .)
+          KO_DOCKER_REPO="$AX" ko build -B --sbom=none --platform=linux/amd64,linux/arm64 -t "$TAG" ./cmd/ax-server
+          docker buildx build --platform linux/amd64,linux/arm64 -t "$AX/ax-task-runner:$TAG" -f "Dockerfile.$runner" --push .
+          if [[ -f Dockerfile.runner-volume && "$runner" == runner ]]; then
+            # Reuse the public package so nodes can pull the volume anonymously.
+            docker buildx build --platform linux/amd64,linux/arm64 -t "$AX/ax-task-runner:$TAG-volume" -f Dockerfile.runner-volume --push .
+            echo "volume=true" >> "$GITHUB_OUTPUT"
+          fi
 
-  # Claude Code image: the task-runner plus the claude CLI (a real 0755 binary
-  # in /usr/local/bin: tasks may run as non-root and can't follow a symlink
-  # into /root), keeping the DEFAULT runner. Upstream's claude-code-runner
-  # (Dockerfile.claude-code) never enters pull mode at v0.4.0-rc.1, so it never
-  # claims its assignment from ax-server and hangs. Tasks call claude via
-  # spec.commands instead of spec.config.
+  # Claude Code tasks run the CLI through spec.commands.
   # Built natively once per arch (the claude installer aborts under QEMU); each
   # runner pushes claude-code:<tag>-<arch>, then `claude-code-manifest` merges
   # them into claude-code:<tag>. FROM resolves the matching arch of the
@@ -175,7 +172,7 @@ jobs:
 
   verify:
     name: Verify published images
-    needs: claude-code-manifest
+    needs: [build, claude-code-manifest]
     runs-on: ubuntu-latest
     steps:
       - name: Log in to ghcr
@@ -187,13 +184,17 @@ jobs:
 
       - name: Verify published images
         env:
+          HAS_VOLUME: ${{ needs.build.outputs.volume }}
           AX_REF: ${{ inputs.ax_version }}
         run: |
           set -euo pipefail
           fail=0
-          for ref in "ax/ax-server:$AX_REF" "ax/ax-task-runner:$AX_REF" "ax/claude-code:$AX_REF"; do
-            img="$GHCR/$ref"
-            # All three are index manifests: arch per entry in .manifests[].platform.
+          images=("ax-server:$AX_REF" "ax-task-runner:$AX_REF" "claude-code:$AX_REF")
+          if [[ "$HAS_VOLUME" == true ]]; then
+            images+=("ax-task-runner:$AX_REF-volume")
+          fi
+          for component in "${images[@]}"; do
+            img="$GHCR/ax/$component"
             archs=$(docker buildx imagetools inspect --raw "$img" | jq -r '[.manifests[]?.platform.architecture] | unique | join(",")')
             for want in amd64 arm64; do
               case "$archs" in *"$want"*) : ;; *) echo "MISSING $want: $img (archs=$archs)"; fail=1 ;; esac
