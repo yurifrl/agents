@@ -1,4 +1,4 @@
-# home talos-default profile. ax images are built from google/ax v0.4.0-rc.1
+# home talos-default profile. ax images are built from google/ax v0.4.0-rc.3
 # and published to public ghcr.io/yurifrl/ax/* by the build-images workflow;
 # postgres is the official upstream image. No pull secret.
 
@@ -19,8 +19,6 @@ affinity:
 images:
   server:
     repository: ghcr.io/yurifrl/ax/ax-server
-  taskRunner:
-    repository: ghcr.io/yurifrl/ax/ax-task-runner
 
 postgres:
   # Longhorn default class; small home footprint.

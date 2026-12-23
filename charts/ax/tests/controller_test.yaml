@@ -20,21 +20,11 @@ tests:
           content: "--store=postgres://ax@ax-postgres.ax-system.svc.cluster.local:5432/ax?sslmode=disable"
       - contains:
           path: spec.template.spec.containers[0].args
-          content: "--actor-jwt-issuer=https://idp.ate-system.svc"
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: "--template-atespace=default"
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: ATENET_ROUTER_ADDR
-            value: https://atenet-router.ate-system.svc.cluster.local:443
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content:
-            name: AX_DEFAULT_TASK_IMAGE
-            value: ghcr.io/yurifrl/ax/ax-task-runner:v0.4.0-rc.1@sha256:062909bcca0784b0a3af0b02cbac7b4478b0ac67bc0f4577c14544c8abfbbc38
-      - contains:
+          content: "--router-url=https://atenet-router.ate-system.svc.cluster.local:443"
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "AX_RUNNER_VOLUME_IMAGE")].value
+          pattern: '@sha256:[0-9a-f]{64}$'
+      - notContains:
           path: spec.template.spec.containers[0].ports
           content:
             containerPort: 8081
@@ -48,32 +38,25 @@ tests:
               path: token
       - matchRegex:
           path: spec.template.spec.containers[0].image
-          pattern: ^ghcr\.io/yurifrl/ax/ax-server:v0\.4\.0-rc\.1@sha256:[0-9a-f]{64}$
-  - it: exposes the runner port only to atenet-egress
+          pattern: ^ghcr\.io/yurifrl/ax/ax-server:v0\.4\.0-rc\.3@sha256:[0-9a-f]{64}$
+  - it: keeps mesh ingress without the obsolete runner port
     documentSelector:
       path: kind
       value: NetworkPolicy
     set:
       networkPolicy.extraIngressPorts: [15008]
     asserts:
-      - equal:
-          path: spec.ingress[1].ports[0].port
-          value: 8081
-      - equal:
-          path: spec.ingress[1].from[0].podSelector.matchLabels.app
-          value: atenet-egress
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
       - contains:
           path: spec.ingress[0].ports
           content:
             protocol: TCP
             port: 15008
-  - it: passes a custom runner endpoint through
-    documentSelector:
-      path: kind
-      value: Deployment
+  - it: requires the runner volume
     set:
-      runner.endpoint: ax-server-runner.ax.svc.cluster.local:8081
+      images.runnerVolume: ""
     asserts:
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: "--runner-endpoint=ax-server-runner.ax.svc.cluster.local:8081"
+      - failedTemplate:
+          errorMessage: images.runnerVolume is required

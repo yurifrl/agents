@@ -1,13 +1,12 @@
 # Default values for ax.
-# Deploys google/ax v0.4.0-rc.1: ax-server (task executor + Gateway API +
-# internal runner endpoint) and its PostgreSQL store, into the Helm release
-# namespace. ax-server requires a running agent-substrate v1.0.x
+# Deploys google/ax v0.4.0-rc.3: ax-server (task executor + Gateway API) and its
+# PostgreSQL store into the Helm release namespace. ax-server requires a running agent-substrate v1.0.x
 # (api.ate-system.svc, idp.ate-system.svc, atenet-router/egress) and its
 # podcert cluster trust bundles; deploy agent-substrate first.
 
 ax:
   # -- The ax build version (google/ax git ref the images were built from).
-  version: "v0.4.0-rc.1"
+  version: "v0.4.0-rc.3"
 
 replicas:
   server: 1
@@ -18,19 +17,9 @@ images:
   # ${AX_SERVER_IMAGE}). Pin the digest the workflow prints once it ran.
   server:
     repository: ghcr.io/yurifrl/ax/ax-server
-    tag: "v0.4.0-rc.1@sha256:97c49a8d66da018608bfaad790aebe8ebdcbe495e963d8cab43e20b65624fc37"
-  # -- Default task image (AX_DEFAULT_TASK_IMAGE) for Tasks whose
-  # spec.profile names no image: upstream Dockerfile.task-runner (python slim
-  # + git/curl/ssh + /usr/local/bin/ax-task-runner), built by the same
-  # workflow. Empty repository falls back to ax's compiled-in default
-  # (gcr.io/ax-substrate/ate-images/ax-task-runner).
-  taskRunner:
-    repository: ghcr.io/yurifrl/ax/ax-task-runner
-    tag: "v0.4.0-rc.1@sha256:908ecf38c6c8279f0fb9d3a368c5dee93bf6ba2937f7c2ca861b6471df5b1dde"
-  # -- Optional digest-pinned runner volume image (AX_RUNNER_VOLUME_IMAGE,
-  # Dockerfile.runner-volume) mounted read-only into task containers. Empty
-  # runs the runner baked into each task image.
-  runnerVolume: ""
+    tag: "v0.4.0-rc.3@sha256:8d4ab2aa6adc4fef9f7bb10aa311e0719bf4152f37371f5284c50b83f66899c5"
+  # -- Required digest-pinned runner image mounted read-only into every task.
+  runnerVolume: "ghcr.io/yurifrl/ax/ax-task-runner@sha256:259b9fa9760fe8851c0850a5f7e5a3b1182dc7ea2cb87fa1f2ca0c61d9f56040"
   # -- ax-postgres image (upstream deploy/postgres.yaml uses
   # postgres:17-alpine), digest-pinned.
   postgres:
@@ -48,30 +37,10 @@ substrate:
   # agent-substrate's podcert servicedns signer.
   caFile: /run/servicedns-ca/trust-bundle.pem
   # -- atenet-router mTLS ingress ax-server reaches task actors through
-  # (ATENET_ROUTER_ADDR). ax-server presents its podidentity certificate;
+  # (--router-url). ax-server presents its podidentity certificate;
   # agent-substrate's atenetRouter.ingressAllowedSpiffeIds must list
   # spiffe://cluster.local/ns/<release-namespace>/sa/ax-server.
   atenetRouterAddr: https://atenet-router.ate-system.svc.cluster.local:443
-  # -- OIDC issuer of the Actor JWTs the egress gateway injects on runner
-  # calls to :8081 (AX_ACTOR_JWT_ISSUER); must equal agent-substrate's
-  # ateapi.actorJwtIssuer.
-  actorJwtIssuer: https://idp.ate-system.svc
-
-runner:
-  # -- In-cluster host:port of ax-server's :8081 runner service, written into
-  # every task actor's EgressPolicy (AX_RUNNER_ENDPOINT). Empty uses ax's
-  # default, ax-server-runner.ax-system.svc.cluster.local:8081 — set it when
-  # the release namespace is not ax-system.
-  endpoint: ""
-
-template:
-  # -- ActorTemplate ax-server fetches from substrate for each task.
-  name: default-template
-  # -- Substrate atespace holding task ActorTemplates (a substrate
-  # concept, unrelated to the Kubernetes release namespace). Tasks run in
-  # the `default` atespace; ax-server reads its model-key Secret from the
-  # Kubernetes namespace matching this atespace.
-  atespace: default
 
 postgres:
   # -- PVC size for ax-postgres (upstream: 10Gi).
@@ -94,7 +63,7 @@ postgres:
 
 networkPolicy:
   # -- Render upstream's NetworkPolicies: ax-server :8080/:9090 closed to
-  # worker pods and atenet-egress, :8081 open only to atenet-egress;
+  # worker pods and atenet-egress;
   # ax-postgres open only to ax-server.
   enabled: true
   # -- Extra TCP ports admitted from any non-worker pod on ax-server.

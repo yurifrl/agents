@@ -1,9 +1,8 @@
-# ax-server, ported from google/ax v0.4.0-rc.1 deploy/ax-server.yaml (the
+# ax-server, ported from google/ax v0.4.0-rc.3 deploy/ax-server.yaml (the
 # manifest `ax install` / `make deploy` renders). It stores Tasks, Workspaces
 # and Gateways in PostgreSQL (ax-postgres.yaml), drives Agent Substrate with
 # its ServiceAccount token, reaches task actors through atenet-router's mTLS
-# ingress, and serves the runner endpoint (:8081) that task runners call
-# through atenet-egress with an injected Actor JWT.
+# ingress and pushes work to the mounted runner.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -55,7 +54,6 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - "--addr=:8080"
-            - "--runner-addr=:8081"
             - "--metrics-addr=:9090"
             # libpq fills the password from PGPASSWORD (Secret ax-postgres).
             - "--store=postgres://ax@ax-postgres.{{ .Release.Namespace }}.svc.cluster.local:5432/ax?sslmode=disable"
@@ -63,12 +61,7 @@ spec:
             - "--substrate-authority={{ .Values.substrate.authority }}"
             - "--substrate-token-file=/var/run/secrets/ateapi/token"
             - "--substrate-ca-file={{ .Values.substrate.caFile }}"
-            - "--template={{ .Values.template.name }}"
-            - "--template-atespace={{ .Values.template.atespace }}"
-            - "--actor-jwt-issuer={{ .Values.substrate.actorJwtIssuer }}"
-            {{- with .Values.runner.endpoint }}
-            - "--runner-endpoint={{ . }}"
-            {{- end }}
+            - "--router-url={{ .Values.substrate.atenetRouterAddr }}"
           envFrom:
             - configMapRef:
                 name: ax-otel-config
@@ -94,20 +87,11 @@ spec:
                 secretKeyRef:
                   name: ax-postgres
                   key: password
-            - name: ATENET_ROUTER_ADDR
-              value: {{ .Values.substrate.atenetRouterAddr | quote }}
-            {{- if .Values.images.taskRunner.repository }}
-            - name: AX_DEFAULT_TASK_IMAGE
-              value: "{{ .Values.images.taskRunner.repository }}:{{ .Values.images.taskRunner.tag }}"
-            {{- end }}
-            # Empty runs the runner baked into each task image.
             - name: AX_RUNNER_VOLUME_IMAGE
-              value: {{ .Values.images.runnerVolume | quote }}
+              value: {{ required "images.runnerVolume is required" .Values.images.runnerVolume | quote }}
           ports:
             - containerPort: 8080
               name: http
-            - containerPort: 8081
-              name: runner
             - containerPort: 9090
               name: metrics
           resources:
@@ -188,31 +172,10 @@ spec:
       name: metrics
   selector:
     app.kubernetes.io/name: ax-server
----
-# The internal runner endpoint, kept on its own Service so the
-# NetworkPolicy can expose it to atenet-egress alone. Task actors' egress
-# policies allow exactly this host:port (runner.endpoint).
-apiVersion: v1
-kind: Service
-metadata:
-  name: ax-server-runner
-  namespace: {{ .Release.Namespace }}
-  labels:
-    app.kubernetes.io/name: ax-server-runner
-    app.kubernetes.io/part-of: {{ include "ax.partOf" . }}
-spec:
-  ports:
-    - port: 8081
-      targetPort: 8081
-      name: runner
-  selector:
-    app.kubernetes.io/name: ax-server
 {{- if .Values.networkPolicy.enabled }}
 ---
 # ax-server's HTTP/gRPC API (:8080) and metrics (:9090) do not authenticate
-# callers, so worker pods and the egress gateway must not reach them. The
-# runner endpoint (:8081) is reachable only from Substrate's egress gateway
-# (atenet-egress), which injects the Actor JWT ax-server verifies.
+# callers, so worker pods and the egress gateway must not reach them.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -243,16 +206,6 @@ spec:
               - key: app
                 operator: NotIn
                 values: ["atenet-egress"]
-    - ports:
-        - protocol: TCP
-          port: 8081
-      from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ate-system
-          podSelector:
-            matchLabels:
-              app: atenet-egress
     {{- with .Values.networkPolicy.probeSourceCIDRs }}
     # kubelet health probes, which a mesh may SNAT to a fixed address.
     - ports:
