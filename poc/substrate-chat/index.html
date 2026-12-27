@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Substrate chat</title>
+<style>
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; display: flex; height: 100vh; color: #222; }
+  aside { width: 240px; border-right: 1px solid #ddd; overflow: auto; background: #fafafa; }
+  .new { display: flex; flex-direction: column; gap: 6px; margin: 10px; }
+  .new button { flex: 1; }
+  .chat { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #eee; }
+  .chat.sel { background: #e6efff; }
+  .chat small { display: block; color: #666; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { padding: 8px 12px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; align-items: center; }
+  header .title { flex: 1; font-weight: 600; }
+  #log { flex: 1; overflow: auto; padding: 12px; }
+  .msg { margin-bottom: 16px; }
+  .user { background: #eef3ff; padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #ddd; margin-left: 6px; }
+  .badge.failed, .badge.stopped { background: #fdd; }
+  .badge.running { background: #ffe9b3; }
+  .badge.done { background: #d8f3d8; }
+  .reply { margin: 6px 0 0 16px; }
+  .text { white-space: pre-wrap; margin: 4px 0; }
+  .thinking { color: #777; font-style: italic; white-space: pre-wrap; margin: 4px 0; }
+  details.tool { border: 1px solid #ddd; border-radius: 4px; margin: 4px 0; padding: 4px 8px; background: #fcfcfc; }
+  details.tool pre { margin: 4px 0; white-space: pre-wrap; max-height: 300px; overflow: auto; font-size: 12px; }
+  .err { color: #b00; white-space: pre-wrap; }
+  .chat small.err { display: block; color: #b00; }
+  .from { color: #666; font-size: 11px; }
+  .activity { color: #777; }
+  .activity::after { content: "..."; animation: dots 1s steps(4) infinite; display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; }
+  @keyframes dots { from { width: 0 } to { width: 1.2em } }
+  form { display: flex; border-top: 1px solid #ddd; padding: 8px; gap: 8px; }
+  textarea { flex: 1; height: 60px; font: inherit; }
+  .empty { color: #888; padding: 24px; }
+  @media (max-width: 680px) {
+    body { flex-direction: column; height: 100dvh; }
+    aside { width: 100%; max-height: 32dvh; }
+    .new { display: grid; grid-template-columns: 1fr 1fr; }
+    .new select { min-width: 0; }
+    main { min-height: 0; }
+    header { flex-wrap: wrap; }
+    header .title { flex-basis: 100%; }
+    textarea { min-width: 0; font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="new">
+    <select id="harness" title="Agent harness, fixed for the chat's life"></select>
+    <select id="workspace" aria-label="Workspace">
+      <option value="agents">yurifrl/agents · main</option>
+      <option value="">Empty workspace</option>
+    </select>
+    <button type="button" id="new">New chat</button>
+    <button type="button" id="logout" hidden>Sign out</button>
+  </div>
+  <div id="list"></div>
+</aside>
+<main>
+  <header>
+    <span class="title" id="title">No chat selected</span>
+    <span id="state"></span>
+    <button type="button" id="stop">Stop</button>
+    <button type="button" id="pause">Pause</button>
+    <button type="button" id="continue">Continue</button>
+    <button type="button" id="delete">Delete</button>
+  </header>
+  <div id="log"><div class="empty">Create a chat on the left.</div></div>
+  <form id="form">
+    <textarea id="input" placeholder="Message (Enter sends, Shift+Enter for a new line)"></textarea>
+    <button type="submit">Send</button>
+  </form>
+</main>
+<script>
+const harnesses = new Map(); // id -> label
+fetch("/api/harnesses").then((r) => r.json()).then((list) => {
+  for (const h of list) harnesses.set(h.id, h.label);
+  $("harness").innerHTML = list.map((h) => `<option value="${h.id}">${esc(h.label)}</option>`).join("");
+  render();
+});
+const chats = new Map(); // id -> chat, kept up to date by the event stream
+const openTools = new Set(); // tool parts the user expanded
+let selected = new URLSearchParams(location.search).get("chat") || localStorage.getItem("chat");
+const $ = (id) => document.getElementById(id);
+if (location.protocol === "https:") {
+  $("logout").hidden = false;
+  $("logout").onclick = async () => {
+    await fetch("/logout", {method:"POST"});
+    location.replace("/");
+  };
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const api = (path, method = "POST", body) =>
+  fetch(path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) })
+    .then((r) => r.json()).then((r) => { if (r.error) alert(r.error); return r; });
+
+// Every event carries either a whole chat or one whole message.
+new EventSource("/api/events").onmessage = (e) => {
+  const ev = JSON.parse(e.data);
+  if (ev.kind === "snapshot") { chats.clear(); for (const c of ev.chats) chats.set(c.id, c); }
+  else if (ev.kind === "deleted") chats.delete(ev.chatId);
+  else if (ev.chat) chats.set(ev.chat.id, ev.chat);
+  else if (ev.message) {
+    const chat = chats.get(ev.chatId);
+    if (chat) {
+      if (ev.chatState) chat.state = ev.chatState;
+      const i = chat.messages.findIndex((m) => m.id === ev.message.id);
+      if (i >= 0) chat.messages[i] = ev.message; else chat.messages.push(ev.message);
+    }
+  }
+  render();
+};
+
+function render() {
+  // Agents started by an agent are listed under it, indented.
+  const tree = (parent, depth) => [...chats.values()].filter((c) => (c.parent ?? null) === parent).map((c) => {
+    const queued = c.messages.filter((m) => m.state === "queued").length;
+    return `<div class="chat ${c.id === selected ? "sel" : ""}" data-id="${c.id}" style="padding-left:${12 + depth * 16}px">${depth ? "&#8627; " : ""}${esc(c.title)}
+      <small>${esc(harnessLabel(c))} &middot; ${c.state}${queued ? `, ${queued} queued` : ""}</small>${c.error ? `<small class="err">${esc(c.error.slice(0, 120))}</small>` : ""}</div>${tree(c.id, depth + 1)}`;
+  }).join("");
+  $("list").innerHTML = tree(null, 0);
+  const chat = chats.get(selected);
+  const parent = chat?.parent && chats.get(chat.parent);
+  $("title").textContent = chat ? `${chat.title} (${harnessLabel(chat)}, ${chat.task}${parent ? `, started by the agent in "${parent.title}"` : ""})` : "No chat selected";
+  $("state").textContent = chat ? chat.state : "";
+  $("stop").disabled = chat?.state !== "working";
+  $("pause").disabled = !chat || !["ready", "working"].includes(chat.state);
+  $("continue").disabled = !chat || !["paused", "failed"].includes(chat.state);
+  $("delete").disabled = !chat;
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  if (!chat) log.innerHTML = `<div class="empty">Create a chat on the left.</div>`;
+  else log.innerHTML = (chat.error ? `<div class="err">${esc(chat.error)}</div>` : "") +
+    (chat.messages.length ? chat.messages.map(renderMessage).join("") : `<div class="empty">${chat.state === "starting" ? "Starting the sandbox..." : "Say something."}</div>`);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function renderMessage(m) {
+  const retry = m.state === "failed" || m.state === "stopped" ? ` <button type="button" data-retry="${m.id}">Retry</button>` : "";
+  const parts = m.reply.map((p, i) => {
+    if (p.type === "thinking") return `<div class="thinking">Thinking: ${esc(p.text) || "(no thinking text was streamed)"}</div>`;
+    if (p.type === "text") return `<div class="text">${esc(p.text)}</div>`;
+    const key = `${m.id}:${p.id}`;
+    const status = p.output !== undefined ? (p.isError ? "error" : "done") : m.state === "running" ? "running" : "no result";
+    return `<details class="tool" data-key="${key}" ${openTools.has(key) ? "open" : ""}>
+      <summary>${esc(p.name)} <span class="badge">${status}</span> <code>${esc(toolSummary(p))}</code></summary>
+      <pre>${esc(p.input)}</pre>${p.output !== undefined ? `<pre>${esc(p.output)}</pre>` : ""}</details>`;
+  }).join("");
+  const sender = m.from ? `from the agent in "${chats.get(m.from)?.title ?? m.from}"` : "you";
+  return `<div class="msg"><div class="user"><small class="from">${esc(sender)}</small><br>${esc(m.text)}<span class="badge ${m.state}">${m.state}${m.attempts > 1 ? `, attempt ${m.attempts}` : ""}</span>${retry}</div>
+    <div class="reply">${parts}${m.activity ? `<div class="activity">${esc(m.activity)}</div>` : ""}${m.error ? `<div class="err">${esc(m.error)}</div>` : ""}</div></div>`;
+}
+
+function harnessLabel(c) { return (harnesses.get(c.harness ?? "claude") ?? c.harness) + (c.workspace ? " · " + c.workspace : ""); }
+
+function toolSummary(p) {
+  try { const i = JSON.parse(p.input); return i.command ?? i.file_path ?? i.path ?? ""; } catch { return ""; }
+}
+
+function selectChat(id) {
+  selected = id;
+  localStorage.setItem("chat", id);
+  history.replaceState(null, "", "?chat=" + encodeURIComponent(id));
+  render();
+}
+$("list").onclick = (e) => {
+  const id = e.target.closest(".chat")?.dataset.id;
+  if (id) selectChat(id);
+};
+$("log").onclick = (e) => {
+  const id = e.target.dataset.retry;
+  if (id) api(`/api/chats/${selected}/messages/${id}/retry`);
+};
+$("log").addEventListener("toggle", (e) => {
+  const key = e.target.dataset?.key;
+  if (key) e.target.open ? openTools.add(key) : openTools.delete(key);
+}, true);
+$("new").onclick = async () => {
+  const chat = await api("/api/chats", "POST", { harness: $("harness").value, workspace: $("workspace").value || undefined, title: prompt("Chat title (optional)") || undefined });
+  if (chat.id) selectChat(chat.id);
+};
+for (const action of ["stop", "pause", "continue"]) $(action).onclick = () => api(`/api/chats/${selected}/${action}`);
+$("delete").onclick = () => {
+  const below = (id) => [...chats.values()].filter((c) => c.parent === id).flatMap((c) => [c, ...below(c.id)]);
+  const n = below(selected).length;
+  const text = n ? `Delete this chat, its sandbox, and the ${n} agent(s) it started with their sandboxes?` : "Delete this chat and its sandbox?";
+  if (confirm(text)) api(`/api/chats/${selected}`, "DELETE");
+};
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || !selected) return;
+  api(`/api/chats/${selected}/messages`, "POST", { text });
+  $("input").value = "";
+};
+$("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } };
+</script>
+</body>
+</html>

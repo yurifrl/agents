@@ -1,0 +1,15 @@
+version: "3"
+
+tasks:
+  build-ax-direct:
+    dir: poc/substrate-chat
+    status:
+      - test -x ax-direct && test ax-direct -nt build-ax.ts
+    cmds:
+      - bun build-ax.ts
+  run-poc:
+    deps: [build-ax-direct]
+    desc: Run the substrate chat POC on http://127.0.0.1:4747
+    dir: poc/substrate-chat
+    cmds:
+      - bun server.ts

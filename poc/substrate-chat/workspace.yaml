@@ -1,0 +1,14 @@
+apiVersion: ax.io/v1alpha1
+kind: Workspace
+metadata: { name: agents, atespace: default }
+spec:
+  profile:
+    image: ghcr.io/yurifrl/ax/claude-code:v0.4.0-rc.3@sha256:967f97e45b54c3f6ca466ff04f46ece8350fd55ec3eaedee6f0070fcef888369
+    resources: { limits: { cpu: "1", memory: 2Gi } }
+  setup:
+    git:
+      - name: agents
+        repo: https://github.com/yurifrl/agents.git
+        ref: main
+        dir: agents
+    gateway: { name: claude-code }
