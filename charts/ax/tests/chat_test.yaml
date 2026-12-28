@@ -43,4 +43,19 @@ tests:
           path: spec.template.spec.volumes
           content:
             name: auth
-            secret: {secretName: ax-chat-auth}
+            secret: {secretName: ax-chat-login}
+  - it: imports only the dedicated AX chat password hash
+    set:
+      chat.enabled: true
+      chat.image: test
+    documentSelector:
+      path: kind
+      value: ExternalSecret
+    asserts:
+      - equal:
+          path: spec.data
+          value:
+            - secretKey: hash
+              remoteRef:
+                key: ax-chat
+                property: CHAT_PASSWORD_BCRYPT

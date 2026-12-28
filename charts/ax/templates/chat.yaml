@@ -8,20 +8,20 @@ automountServiceAccountToken: false
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: ax-chat-auth
+  name: ax-chat-login
 spec:
   refreshInterval: {{ .Values.externalSecret.refreshInterval }}
   secretStoreRef:
     kind: {{ .Values.externalSecret.secretStore.kind }}
     name: {{ .Values.externalSecret.secretStore.name }}
   target:
-    name: ax-chat-auth
+    name: ax-chat-login
     creationPolicy: Owner
   data:
     - secretKey: hash
       remoteRef:
-        key: mecatl
-        property: DEX_ADMIN_PASSWORD_BCRYPT
+        key: ax-chat
+        property: CHAT_PASSWORD_BCRYPT
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -87,7 +87,7 @@ spec:
         - name: data
           persistentVolumeClaim: {claimName: ax-chat-data}
         - name: auth
-          secret: {secretName: ax-chat-auth}
+          secret: {secretName: ax-chat-login}
         - name: servicedns-ca
           projected:
             sources:

@@ -8,7 +8,7 @@ nodeSelector: {}
 
 chat:
   enabled: true
-  image: ghcr.io/yurifrl/ax/ax-server:chat-e9eb805df40c00b05b8c69b3b931dd43c6ce09b8@sha256:3cb67f5d7d29445dafd9144ec6a3751332057f06138a7addac13b0283ec4207d
+  image: ghcr.io/yurifrl/ax/ax-server:chat-a4906fcc08c6f481d7de3eee9c2b1fa9cf76a389@sha256:4848dc8f583c4ab6a979e9782e1fa6f7f08b9fdd2fd9f215f2d3f56d3c3643ff
 # rpi01 is offsite (reaches the cluster over Tailscale): ax-server's postgres
 # migrations over that link outlast its liveness probe.
 affinity:
