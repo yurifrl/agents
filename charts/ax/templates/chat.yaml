@@ -1,0 +1,132 @@
+{{- if .Values.chat.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ax-chat
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ax-chat-auth
+spec:
+  refreshInterval: {{ .Values.externalSecret.refreshInterval }}
+  secretStoreRef:
+    kind: {{ .Values.externalSecret.secretStore.kind }}
+    name: {{ .Values.externalSecret.secretStore.name }}
+  target:
+    name: ax-chat-auth
+    creationPolicy: Owner
+  data:
+    - secretKey: hash
+      remoteRef:
+        key: mecatl
+        property: DEX_ADMIN_PASSWORD_BCRYPT
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ax-chat-data
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn-ha
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ax-chat
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: ax-chat}
+  template:
+    metadata:
+      labels: {app: ax-chat}
+    spec:
+      serviceAccountName: ax-chat
+      automountServiceAccountToken: false
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: chat
+          image: {{ required "chat.image is required" .Values.chat.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports:
+            - {name: http, containerPort: 4747}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: CHAT_ORIGIN, value: "https://chat.syscd.space"}
+            - {name: CHAT_DATA, value: /app/data/}
+            - {name: AX_POD_MTLS, value: "1"}
+            - {name: AX_SERVER, value: "http://ax-server.{{ .Release.Namespace }}.svc.cluster.local:8080"}
+            - {name: ATENET_ROUTER_ADDR, value: "atenet-router.ate-system.svc.cluster.local:443"}
+          volumeMounts:
+            - {name: data, mountPath: /app/data}
+            - {name: auth, mountPath: /run/chat-auth, readOnly: true}
+            - {name: servicedns-ca, mountPath: /run/servicedns-ca, readOnly: true}
+            - {name: podidentity, mountPath: /run/podidentity.podcert.ate.dev, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: ax-chat-data}
+        - name: auth
+          secret: {secretName: ax-chat-auth}
+        - name: servicedns-ca
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: trust-bundle.pem
+                  signerName: servicedns.podcert.ate.dev/identity
+        - name: podidentity
+          projected:
+            sources:
+              - podCertificate:
+                  credentialBundlePath: credential-bundle.pem
+                  keyType: ECDSAP256
+                  signerName: podidentity.podcert.ate.dev/identity
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ax-chat
+spec:
+  selector: {app: ax-chat}
+  ports:
+    - {name: http, port: 4747, targetPort: http}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: ax-chat
+spec:
+  hosts: [chat.syscd.space]
+  gateways: [istio-system/tailscale]
+  http:
+    - match:
+        - port: 443
+      route:
+        - destination:
+            host: ax-chat.{{ .Release.Namespace }}.svc.cluster.local
+            port: {number: 4747}
+      timeout: 0s
+{{- end }}

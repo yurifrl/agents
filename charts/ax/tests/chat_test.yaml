@@ -1,0 +1,44 @@
+suite: private chat
+templates:
+  - chat.yaml
+tests:
+  - it: leaves chat disabled by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: routes only through the private HTTPS gateway
+    set:
+      chat.enabled: true
+      chat.image: test
+    documentSelector:
+      path: kind
+      value: VirtualService
+    asserts:
+      - equal:
+          path: spec.gateways
+          value: [istio-system/tailscale]
+      - equal:
+          path: spec.hosts
+          value: [chat.syscd.space]
+      - equal:
+          path: spec.http[0].match
+          value: [{port: 443}]
+  - it: requires the owner hash and uses a dedicated identity without API tokens
+    set:
+      chat.enabled: true
+      chat.image: test
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: ax-chat
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: auth
+            secret: {secretName: ax-chat-auth}

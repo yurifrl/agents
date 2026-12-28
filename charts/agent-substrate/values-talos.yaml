@@ -102,6 +102,7 @@ atenetRouter:
   # with its podidentity client cert).
   ingressAllowedSpiffeIds:
     - spiffe://cluster.local/ns/ax-system/sa/ax-server
+    - spiffe://cluster.local/ns/ax-system/sa/ax-chat
 
 credentialProvider:
   # ax Gateway rules can inject credentials from Secrets labeled

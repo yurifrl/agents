@@ -5,6 +5,10 @@
 # ax-server, ax-task-runner and claude-code are built multi-arch and postgres is
 # multi-arch upstream, so ax pods may run on any node.
 nodeSelector: {}
+
+chat:
+  enabled: true
+  image: ghcr.io/yurifrl/ax/ax-server:chat-e9eb805df40c00b05b8c69b3b931dd43c6ce09b8@sha256:3cb67f5d7d29445dafd9144ec6a3751332057f06138a7addac13b0283ec4207d
 # rpi01 is offsite (reaches the cluster over Tailscale): ax-server's postgres
 # migrations over that link outlast its liveness probe.
 affinity:

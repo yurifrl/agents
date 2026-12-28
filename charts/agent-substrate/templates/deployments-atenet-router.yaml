@@ -13,6 +13,7 @@ spec:
   template:
     metadata:
       annotations:
+        checksum/ingress-identities: {{ .Values.atenetRouter.ingressAllowedSpiffeIds | toJson | sha256sum | quote }}
         prometheus.io/port: "15020"
         prometheus.io/scrape: "true"
       labels:

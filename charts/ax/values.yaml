@@ -137,3 +137,7 @@ affinity: {}
 # (amd64 + arm64) by the workflow; when this key is ABSENT the helper still
 # defaults every pod to kubernetes.io/arch: amd64 (legacy default). Set it to
 # {} to opt out.
+# -- Optional private Talos chat UI. Pin the built image by digest.
+chat:
+  enabled: false
+  image: ""
