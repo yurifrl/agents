@@ -12,7 +12,7 @@ main{width:min(22rem,80%)}h1{letter-spacing:-.04em;margin:0 0 8px}p{color:#495c6
 input,button{display:block;width:100%;box-sizing:border-box;border-radius:8px;padding:12px;font:inherit}
 input{margin:6px 0 20px;border:1px solid #abbac3}button{background:#13574e;color:white;border:0;cursor:pointer}
 [role=alert]{color:#a82918;margin:0 0 1rem}
-</style><main><h1>Substrate chat</h1><p>Sign in with your Dex owner credentials.</p>
+</style><main><h1>Substrate chat</h1><p>Sign in with your AX chat account.</p>
 ${error ? '<p role="alert">Sign-in failed. Check your credentials or try again later.</p>' : ""}
 <form action="/login" method="post">
 <label>Username<input name="username" autocomplete="username" required></label>
