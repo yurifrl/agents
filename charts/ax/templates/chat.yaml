@@ -128,5 +128,4 @@ spec:
         - destination:
             host: ax-chat.{{ .Release.Namespace }}.svc.cluster.local
             port: {number: 4747}
-      timeout: 0s
 {{- end }}

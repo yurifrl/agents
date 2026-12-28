@@ -23,6 +23,8 @@ tests:
       - equal:
           path: spec.http[0].match
           value: [{port: 443}]
+      - notExists:
+          path: spec.http[0].timeout
   - it: requires the owner hash and uses a dedicated identity without API tokens
     set:
       chat.enabled: true
