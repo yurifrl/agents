@@ -1,11 +1,8 @@
 # home talos-default profile. ax images are built from google/ax v0.4.0-rc.3
-# and published to public ghcr.io/yurifrl/ax/* by the build-images workflow;
-# postgres is the official upstream image. No pull secret.
+# and published to public ghcr.io/yurifrl/ax/* by the build-images workflow.
 
-# ax-server, ax-task-runner and claude-code are built multi-arch and postgres is
-# multi-arch upstream, so ax pods may run on any node.
+# ax-server, ax-task-runner and claude-code are built multi-arch.
 nodeSelector: {}
-maintenance: true
 
 chat:
   enabled: true
@@ -26,16 +23,7 @@ images:
     repository: ghcr.io/yurifrl/ax/ax-server
 
 postgres:
-  # Longhorn default class; small home footprint.
-  storage: 5Gi
-  resources:
-    requests:
-      cpu: 50m
-      # Home nodes run close to their allocatable memory.
-      memory: 128Mi
-    limits:
-      cpu: "1"
-      memory: 512Mi
+  externalHost: pg-rw.databases.svc.cluster.local
 
 networkPolicy:
   enabled: true
