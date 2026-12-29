@@ -1,0 +1,14 @@
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata: { name: omp-openrouter, atespace: default }
+spec:
+  egress:
+    - https:
+        hostnames: ["openrouter.ai"]
+        effects:
+          replaceHeaders:
+            - header: authorization
+              prefix: "Bearer "
+              credentialUri: "ate-secret://k8s.io/default/ax-system/openrouter-creds/api-key"
+    - https:
+        hostnames: ["github.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]

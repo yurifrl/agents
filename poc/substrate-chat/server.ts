@@ -38,8 +38,8 @@
 //                      the chat whose sandbox the request came from, never
 //                      what the request says. See "subagents" below.
 //
-// The host holds no model key: the Task's ANTHROPIC_API_KEY is a placeholder
-// that the claude-code Gateway replaces outside the sandbox.
+// Each harness sends a placeholder. Its AX Gateway injects the model key
+// outside the sandbox, only for the provider's HTTPS host.
 
 import { ownerAccess } from "./auth";
 import {
@@ -213,6 +213,7 @@ async function ax(args: string[], stdin?: string, tries = 5): Promise<string> {
 }
 
 function taskManifest(chat: Chat) {
+	const { keyEnv, gateway } = harnessOf(chat);
 	// Inherit the workspace profile so AX can use its prepared snapshot.
 	const source = chat.workspace
 		? "workspace: { name: agents }"
@@ -226,9 +227,9 @@ spec:
   ${source}
   commands: ["sleep", "infinity"]   # keeps the sandbox up between messages
   env:
-    - name: ANTHROPIC_API_KEY
-      value: placeholder            # the claude-code Gateway swaps in the real key
-  gateway: { name: claude-code }
+    - name: ${keyEnv}
+      value: placeholder
+  gateway: { name: ${gateway} }
   debug: true                       # required by ax ssh
 `;
 }
@@ -296,6 +297,8 @@ type Turn = {
 
 type Harness = {
 	label: string;
+	gateway: string;
+	keyEnv: string;
 	setup: string;
 	command: (resume?: Session) => string;
 	// biome-ignore lint/suspicious/noExplicitAny: harness JSON, read defensively
@@ -316,6 +319,8 @@ command -v bun >/dev/null || {
 const HARNESSES: Record<string, Harness> = {
 	claude: {
 		label: "Claude Code",
+		gateway: "claude-code",
+		keyEnv: "ANTHROPIC_API_KEY",
 		setup: "", // in the image: /usr/local/bin/claude
 		command: (resume) =>
 			[
@@ -335,6 +340,8 @@ const HARNESSES: Record<string, Harness> = {
 	},
 	omp: {
 		label: "omp",
+		gateway: "omp-openrouter",
+		keyEnv: "OPENROUTER_API_KEY",
 		setup: `${SETUP_BUN}
 omp --version >/dev/null 2>&1 || {
   BUN_INSTALL=/opt/bun-global bun install -g --no-cache @oh-my-pi/pi-coding-agent@19.5.0 >/dev/null
@@ -342,7 +349,7 @@ omp --version >/dev/null 2>&1 || {
 }`,
 		command: (resume) =>
 			[
-				`omp -p --mode json --model anthropic/${MODEL} --thinking medium`,
+				"omp -p --mode json --model openrouter/anthropic/claude-haiku-5.5 --thinking medium",
 				"--no-title --no-lsp --approval-mode yolo",
 				SUBAGENT_PROMPT,
 				// Sessions are files; every turn forks the last good session into a

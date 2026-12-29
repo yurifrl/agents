@@ -19,6 +19,7 @@ For the **yurifrl/agents** option, register the AX workspace once from the repo 
 
 ```sh
 ax --context admin@talos-default --server http://ax.syscd.space:18080 apply -f poc/substrate-chat/workspace.yaml
+ax --context admin@talos-default --server http://ax.syscd.space:18080 apply -f poc/substrate-chat/omp-gateway.yaml
 ```
 
 Wait for the workspace to be Ready. Each chat and child agent gets its own
@@ -52,7 +53,7 @@ bun server.ts
 open http://127.0.0.1:4747
 ```
 
-`PORT` (default `4747`) and `MODEL` (default `claude-haiku-5-5`) can be
+`PORT` (default `4747`) and Claude Code’s `MODEL` (default `claude-haiku-5-5`) can be
 overridden. If the substrate cannot be reached the server prints why and
 exits. `TASK_MEMORY` (default `2Gi`) sets each sandbox's memory limit; it
 exists to test what happens when the cluster has no room (`TASK_MEMORY=64Gi`).
@@ -68,9 +69,12 @@ Read the comment at the top of `server.ts`. In short:
 
 - One chat is one ax Task named `chat-poc-<id>`, running `sleep infinity` in
   the image `ghcr.io/yurifrl/ax/claude-code:v0.4.0-rc.1` with `debug: true`
-  (for `ax ssh`) and the Gateway `claude-code`, which lets the sandbox reach
-  `api.anthropic.com` and puts the real key in place of the placeholder
-  `ANTHROPIC_API_KEY`. The host holds no model key.
+  (for `ax ssh`). Claude Code uses the `claude-code` gateway for Anthropic.
+  omp uses `omp-openrouter` for OpenRouter. AX injects the bearer token only
+  on HTTPS requests to `openrouter.ai`. The Talos chart syncs it from
+  `Kubernetes/ax-openrouter/OPENROUTER_API_KEY` in 1Password. Both harnesses
+  receive placeholders. AX snapshots gateway rules at task creation, so use
+  a new omp chat after changing gateways.
 - One message is one `ax ssh <task> -- sh -c <script>` call. The script runs
   the chat's harness headless in `/workspace`, as uid 1000 with
   `HOME=/workspace/.home` (see "Why uid 1000" below); its JSON lines become
@@ -92,7 +96,7 @@ Read the comment at the top of `server.ts`. In short:
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Source              | in the image, `/usr/local/bin/claude` 2.1.336                                                                                                                          | npm `@oh-my-pi/pi-coding-agent@19.5.0`, on bun 1.4.5 from npm (`@oven/bun-linux-x64`)                                                                                                                   |
 | Setup on a new chat | 2 to 6 s (the `agents` command only)                                                                                                                                   | 20 to 38 s (bun and omp from npm); 2 s when already there                                                                                                                                               |
-| Turn command        | `claude -p --output-format stream-json --verbose --include-partial-messages --model claude-haiku-5-5 --dangerously-skip-permissions --bare --append-system-prompt ...` | `omp -p --mode json --model anthropic/claude-haiku-5-5 --thinking medium --no-title --no-lsp --approval-mode yolo --append-system-prompt ... --session-dir /workspace/.home/sessions` (prompt on stdin) |
+| Turn command        | `claude -p --output-format stream-json --verbose --include-partial-messages --model claude-haiku-5-5 --dangerously-skip-permissions --bare --append-system-prompt ...` | `omp -p --mode json --model openrouter/anthropic/claude-haiku-5.5 --thinking medium --no-title --no-lsp --approval-mode yolo --append-system-prompt ... --session-dir /workspace/.home/sessions` (prompt on stdin) |
 | Continue a turn     | `--resume <session> --resume-session-at <last reply> --fork-session`                                                                                                   | `--fork <last session>`                                                                                                                                                                                 |
 | Thinking text       | not streamed (blocks arrive empty)                                                                                                                                     | streamed when the model thinks                                                                                                                                                                          |
 

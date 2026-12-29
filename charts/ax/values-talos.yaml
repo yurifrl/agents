@@ -44,6 +44,11 @@ imagePullSecrets: []
 # the agents namespace uses. Gateway credentialUri:
 #   ate-secret://k8s.io/default/ax-system/anthropic-creds/api-key
 credentials:
+  - name: openrouter-creds
+    data:
+      - secretKey: api-key
+        item: ax-openrouter
+        property: OPENROUTER_API_KEY
   - name: anthropic-creds
     data:
       - secretKey: api-key
