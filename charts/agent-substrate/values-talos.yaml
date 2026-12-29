@@ -37,6 +37,7 @@ images:
 imagePullSecrets: []
 
 postgres:
+  pauseClients: true
   storage: 10Gi
   podAnnotations:
     kubectl.kubernetes.io/restartedAt: "2026-12-29T14:15:00Z"
