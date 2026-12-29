@@ -39,7 +39,7 @@ kind: Deployment
 metadata:
   name: ax-chat
 spec:
-  replicas: 1
+  replicas: {{ ternary 0 1 .Values.maintenance }}
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: ax-chat}

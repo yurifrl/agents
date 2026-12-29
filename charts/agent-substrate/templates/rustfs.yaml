@@ -97,7 +97,7 @@ spec:
     spec:
       restartPolicy: OnFailure
       nodeSelector:
-        {{- include "agent-substrate.nodeSelector" . | nindent 8 }}
+        {{- include "agent-substrate.nodeSelector" (dict "root" $ "overrides" .Values.storage.rustfs.initNodeSelector) | nindent 8 }}
       containers:
       - name: create-bucket
         image: {{ .Values.images.awscli.repository }}:{{ .Values.images.awscli.tag }}

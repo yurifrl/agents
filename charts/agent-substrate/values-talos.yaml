@@ -54,6 +54,9 @@ storage:
   backend: s3
   rustfs:
     enabled: true
+    # Preserve the completed Job's immutable selector during database syncs.
+    initNodeSelector:
+      kubernetes.io/arch: amd64
     storage: 5Gi
 
 otel:

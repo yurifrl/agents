@@ -1,0 +1,96 @@
+suite: PostgreSQL migration
+templates:
+  - deployments-ate-api-server.yaml
+  - deployments-ate-controller.yaml
+  - postgres.yaml
+  - secrets-ateapi-envvars.yaml
+  - workerpool-gvisor.yaml
+set:
+  ateapi.snapshotLocation: s3://ate-snapshots/
+tests:
+  - it: keeps bundled login certificates and the API Secret by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].secretRef
+          value:
+            name: ate-api-server-secret-envvars
+            optional: true
+        template: deployments-ate-api-server.yaml
+      - exists:
+          path: spec.template.spec.volumes[?(@.name == "postgres")].projected
+        template: deployments-ate-api-server.yaml
+      - equal:
+          path: metadata.name
+          value: ate-api-server-secret-envvars
+        template: secrets-ateapi-envvars.yaml
+  - it: pauses both clients while keeping the source database and workers running
+    set:
+      postgres.pauseClients: true
+      workers.gvisor.replicas: 3
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+        template: deployments-ate-api-server.yaml
+      - equal:
+          path: spec.replicas
+          value: 0
+        template: deployments-ate-controller.yaml
+      - equal:
+          path: spec.replicas
+          value: 3
+        template: workerpool-gvisor.yaml
+      - equal:
+          path: spec.replicas
+          value: 1
+        template: postgres.yaml
+        documentSelector:
+          path: kind
+          value: StatefulSet
+  - it: switches credentials independently of the bundled StatefulSet
+    set:
+      postgres.existingSecret: ate-shared-postgres
+      postgres.maintenance: true
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: secrets-ateapi-envvars.yaml
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.name
+          value: data
+        template: postgres.yaml
+        documentSelector:
+          path: kind
+          value: StatefulSet
+  - it: runs both clients against the required external Secret after removing the old server
+    set:
+      ateapi.replicas: 3
+      postgres.bundled: false
+      postgres.existingSecret: ate-shared-postgres
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: postgres.yaml
+      - hasDocuments:
+          count: 0
+        template: secrets-ateapi-envvars.yaml
+      - equal:
+          path: spec.replicas
+          value: 1
+        template: deployments-ate-controller.yaml
+      - equal:
+          path: spec.replicas
+          value: 3
+        template: deployments-ate-api-server.yaml
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[2].secretRef
+          value:
+            name: ate-shared-postgres
+            optional: false
+        template: deployments-ate-api-server.yaml
+      - notExists:
+          path: spec.template.spec.volumes[?(@.name == "postgres")]
+        template: deployments-ate-api-server.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].volumeMounts[?(@.name == "postgres")]
+        template: deployments-ate-api-server.yaml

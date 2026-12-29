@@ -6,7 +6,7 @@ metadata:
   name: ate-api-server
   namespace: ate-system
 spec:
-  replicas: {{ .Values.ateapi.replicas }}
+  replicas: {{ ternary 0 .Values.ateapi.replicas .Values.postgres.pauseClients }}
   selector:
     matchLabels:
       app: ate-api-server
@@ -19,9 +19,11 @@ spec:
       annotations:
         prometheus.io/port: "9090"
         prometheus.io/scrape: "true"
-        # Rolls the pods when the env/config ConfigMaps or Secret change
-        # (ate-setup stamps an equivalent env-hash annotation).
-        ate.dev/env-hash: {{ toJson (list .Values.ateapi .Values.postgres) | sha256sum | trunc 16 | quote }}
+        # Preserve the bundled hash on upgrade. External Secret content
+        # changes require a separate rollout to refresh envFrom.
+        {{- $pg := omit .Values.postgres "pauseClients" }}
+        {{- if not $pg.existingSecret }}{{ $pg = omit $pg "existingSecret" }}{{ end }}
+        ate.dev/env-hash: {{ toJson (list .Values.ateapi $pg) | sha256sum | trunc 16 | quote }}
       labels:
         app: ate-api-server
     spec:
@@ -151,8 +153,8 @@ spec:
             name: ate-api-server-envvars
             optional: true
         - secretRef:
-            name: ate-api-server-secret-envvars
-            optional: true
+            name: {{ default "ate-api-server-secret-envvars" .Values.postgres.existingSecret | quote }}
+            optional: {{ not .Values.postgres.existingSecret }}
         image: {{ .Values.images.ateapi.repository }}:{{ .Values.images.ateapi.tag }}
         livenessProbe:
           httpGet:
@@ -195,11 +197,13 @@ spec:
           name: servicedns
         - mountPath: /run/podidentity.podcert.ate.dev
           name: podidentity
+        {{- if not .Values.postgres.existingSecret }}
         # Separate owner and read/write login certificates; each login is its
         # certificate's CN, matching the bundled server's hba.
         - mountPath: /run/postgres.podcert.ate.dev
           name: postgres
           readOnly: true
+        {{- end }}
         - mountPath: /run/actor-id-jwt-pool
           name: actor-id-jwt-pool
         - mountPath: /run/actor-id-ca-pool
@@ -249,6 +253,7 @@ spec:
                   podcert.ate.dev/canarying: live
               path: trust-bundle.pem
               signerName: podidentity.podcert.ate.dev/identity
+      {{- if not .Values.postgres.existingSecret }}
       - name: postgres
         projected:
           sources:
@@ -264,6 +269,7 @@ spec:
               signerName: postgres.podcert.ate.dev/identity
               userAnnotations:
                 postgres.podcert.ate.dev/username: substrate_readwrite_user
+      {{- end }}
       - name: actor-id-jwt-pool
         projected:
           sources:

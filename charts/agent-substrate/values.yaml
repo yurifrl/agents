@@ -177,10 +177,16 @@ registry:
   password: ""
 
 postgres:
-  # -- Deploy the bundled PostgreSQL StatefulSet. ate-setup's default deploy
-  # does the same for ate-system; set false when pointing the DSN at RDS or
-  # an external server.
+  # -- Deploy the bundled PostgreSQL StatefulSet. Keep enabled during migration
+  # and use maintenance to park the old instance after copying.
   bundled: true
+  # -- Require this externally managed Secret in ate-system instead of creating
+  # the bundled API Secret. Supply ATE_API_POSTGRES_READ_WRITE_CONNECTION_STRING,
+  # ATE_API_POSTGRES_OWNER_CONNECTION_STRING and ATE_API_POSTGRES_SCHEMA.
+  existingSecret: ""
+  # -- Scale the API server and controller to zero without changing the
+  # database or worker pools. Wait for both to stop before copying data.
+  pauseClients: false
   # -- Pod annotations. Bump kubectl.kubernetes.io/restartedAt through
   # GitOps to remount the existing database claim after a storage fault.
   podAnnotations: {}

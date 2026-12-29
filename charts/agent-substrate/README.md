@@ -72,10 +72,14 @@ Deploys Agent Substrate v1.0.1 (ate-system): ate-api-server, ate-idp-server, ate
 | otel.exporterOtlpEndpoint | string | `"http://opentelemetry-collector.observability.svc.cluster.local:4317"` | OTLP endpoint for ate-otel-config (ate-api-server, ate-controller, atelet). Point at the cluster collector; empty string disables export only if the collector isn't deployed. |
 | otel.extraEnv | object | `{}` | Additional data keys merged into the ate-otel-config ConfigMap. The kind profile sets OTEL_METRIC_EXPORT_INTERVAL, OTEL_METRIC_EXPORT_TIMEOUT (both 10000) and OTEL_LOGS_EXPORTER=otlp, mirroring the upstream overlay. |
 | podMonitoring.enabled | bool | `false` | Deploy PodMonitoring CR (Google-managed K8s operator CRD) for atenet-router /stats/prometheus scraping. Enable only if the gke-managed-prometheus operator runs on the cluster. |
-| postgres.bundled | bool | `true` | Deploy the bundled PostgreSQL StatefulSet. ate-setup's default deploy does the same for ate-system; set false when pointing the DSN at RDS or an external server. |
+| postgres.bundled | bool | `true` | Deploy the bundled PostgreSQL StatefulSet. Keep enabled during migration and use maintenance to park the old instance after copying. |
 | postgres.connectionString | string | `""` | Full DSN override; empty uses the bundled server's default. Rendered into the ate-api-server-secret-envvars Secret (optional envFrom source). |
+| postgres.existingSecret | string | `""` | Require this externally managed Secret in ate-system instead of creating the bundled API Secret. Supply ATE_API_POSTGRES_READ_WRITE_CONNECTION_STRING, ATE_API_POSTGRES_OWNER_CONNECTION_STRING and ATE_API_POSTGRES_SCHEMA. |
+| postgres.maintenance | bool | `false` | Stop the bundled database while retaining its claim for maintenance. |
 | postgres.nodeSelector | object | `{}` | Pod nodeSelector override. Upstream postgres is multi-arch; default `{}` lets it schedule on any untainted node (amd64-only pin can strand it when ko-built workloads fill the only amd64 node). |
 | postgres.ownerRole | string | `"substrate_owner"` |  |
+| postgres.pauseClients | bool | `false` | Scale the API server and controller to zero without changing the database or worker pools. Wait for both to stop before copying data. |
+| postgres.podAnnotations | object | `{}` | Pod annotations. Bump kubectl.kubernetes.io/restartedAt through GitOps to remount the existing database claim after a storage fault. |
 | postgres.readWriteRole | string | `"substrate_readwrite"` | Roles ATE_API_POSTGRES_READ_WRITE_ROLE / ATE_API_POSTGRES_OWNER_ROLE assert. Must match the identities setup.sql creates (fixed constants at postgressetup.ReadWriteRole/OwnerRole). |
 | postgres.resources | object | `{"limits":{"cpu":"16","memory":"2Gi"},"requests":{"cpu":"2","memory":"1Gi"}}` | Upstream sizing sustains control-plane activation load. Local clusters override (kind overlay: 250m/1Gi requests, 2cpu limits). |
 | postgres.schema | string | `"substrate"` | ate-api-server rejects an empty schema. official postgressetup creates the substrate schema; only change when the setup.sql in postgres.yaml was edited to match. |

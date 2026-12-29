@@ -1,3 +1,4 @@
+{{- if not .Values.postgres.externalHost }}
 # ax-postgres: ax-server's store since ax v0.4 (Redis is gone). Ported from
 # google/ax v0.4.0-rc.1 deploy/postgres.yaml. It reads its password from
 # Secret ax-postgres (key: password), which upstream's `make deploy-postgres`
@@ -28,8 +29,7 @@ spec:
   target:
     name: ax-postgres
     creationPolicy: Owner
-    # Keep the password if the ExternalSecret is ever deleted; the data
-    # volume still expects it.
+    # Retain on provider deletion. Deleting this owner can still remove the Secret.
     deletionPolicy: Retain
   dataFrom:
     - sourceRef:
@@ -159,4 +159,5 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+{{- end }}
 {{- end }}

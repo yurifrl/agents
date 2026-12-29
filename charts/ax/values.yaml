@@ -11,6 +11,9 @@ ax:
 replicas:
   server: 1
 
+# -- Scale ax-server and ax-chat to zero for migration. Keep the bundled database online until externalHost is set.
+maintenance: false
+
 images:
   # -- ko-built ax-server, published to public ghcr by the build-images
   # workflow (upstream publishes no ax images; deploy/ax-server.yaml takes
@@ -43,6 +46,8 @@ substrate:
   atenetRouterAddr: https://atenet-router.ate-system.svc.cluster.local:443
 
 postgres:
+  # -- External DNS host for database and role ax on port 5432 with sslmode=require. Provide Secret ax-shared-postgres (key password) before switching. This removes the bundled database and its password generator.
+  externalHost: ""
   # -- PVC size for ax-postgres (upstream: 10Gi).
   storage: 10Gi
   # -- StorageClass for the PVC; empty uses the cluster default.
