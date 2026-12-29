@@ -160,7 +160,7 @@ metadata:
   namespace: ate-system
 spec:
   serviceName: postgres
-  replicas: 1
+  replicas: {{ ternary 0 1 .Values.postgres.maintenance }}
   selector:
     matchLabels:
       app: postgres

@@ -12,6 +12,20 @@ templates:
 set:
   ateapi.snapshotLocation: s3://ate-snapshots/
 tests:
+  - it: stops the bundled database during maintenance without removing the claim template
+    template: postgres.yaml
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    set:
+      postgres.maintenance: true
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.name
+          value: data
   - it: rolls the database pod with the same data claim
     template: postgres.yaml
     documentSelector:
@@ -22,6 +36,9 @@ tests:
         podAnnotations:
           kubectl.kubernetes.io/restartedAt: "2026-12-29T14:15:00Z"
     asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
       - equal:
           path: spec.template.metadata.annotations
           value:

@@ -184,6 +184,8 @@ postgres:
   # -- Pod annotations. Bump kubectl.kubernetes.io/restartedAt through
   # GitOps to remount the existing database claim after a storage fault.
   podAnnotations: {}
+  # -- Stop the bundled database while retaining its claim for maintenance.
+  maintenance: false
   # -- Full DSN override; empty uses the bundled server's default. Rendered
   # into the ate-api-server-secret-envvars Secret (optional envFrom source).
   connectionString: ""
