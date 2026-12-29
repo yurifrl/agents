@@ -5,6 +5,7 @@
 # ax-server, ax-task-runner and claude-code are built multi-arch and postgres is
 # multi-arch upstream, so ax pods may run on any node.
 nodeSelector: {}
+maintenance: true
 
 chat:
   enabled: true
