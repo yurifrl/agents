@@ -166,6 +166,10 @@ spec:
       app: postgres
   template:
     metadata:
+      {{- with .Values.postgres.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       labels:
         app: postgres
     spec:

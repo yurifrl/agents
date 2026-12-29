@@ -181,6 +181,9 @@ postgres:
   # does the same for ate-system; set false when pointing the DSN at RDS or
   # an external server.
   bundled: true
+  # -- Pod annotations. Bump kubectl.kubernetes.io/restartedAt through
+  # GitOps to remount the existing database claim after a storage fault.
+  podAnnotations: {}
   # -- Full DSN override; empty uses the bundled server's default. Rendered
   # into the ate-api-server-secret-envvars Secret (optional envFrom source).
   connectionString: ""

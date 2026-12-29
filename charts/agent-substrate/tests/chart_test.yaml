@@ -6,11 +6,29 @@ templates:
   - configmaps.yaml
   - ate-idp-server.yaml
   - workerpool-gvisor.yaml
+  - postgres.yaml
 # Every test renders all suite templates; the api-server template fails closed
 # without a snapshot location, so set one suite-wide.
 set:
   ateapi.snapshotLocation: s3://ate-snapshots/
 tests:
+  - it: rolls the database pod with the same data claim
+    template: postgres.yaml
+    documentSelector:
+      path: kind
+      value: StatefulSet
+    set:
+      postgres:
+        podAnnotations:
+          kubectl.kubernetes.io/restartedAt: "2026-12-29T14:15:00Z"
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            kubectl.kubernetes.io/restartedAt: "2026-12-29T14:15:00Z"
+      - equal:
+          path: spec.volumeClaimTemplates[0].metadata.name
+          value: data
   - it: names the atelet DaemonSet per official install (no version suffix)
     template: daemonsets-atelet.yaml
     asserts:

@@ -38,6 +38,8 @@ imagePullSecrets: []
 
 postgres:
   storage: 10Gi
+  podAnnotations:
+    kubectl.kubernetes.io/restartedAt: "2026-12-29T14:15:00Z"
   resources:
     requests:
       cpu: 250m
