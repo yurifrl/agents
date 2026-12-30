@@ -10,8 +10,7 @@
 # ax v0.4.0-rc.1 CLI quirks: apply waits at most 2 min, resume 5 min. The
 # first run of a new image or workspace can outlast that ("deadline
 # exceeded"): check `ax get tasks` / `ax get workspaces` and apply again. If a
-# workspace sticks in Preparing, delete it and apply again. Use the kubectl
-# tunnel (unset AX_SERVER) for ax ssh; the tailnet gateway path returns 404.
+# workspace sticks in Preparing, delete it and apply again.
 #
 # Network: the task can reach only what the `claude-code` Gateway allows
 # (api.anthropic.com, github.com, pypi, npm). The gateway swaps the placeholder

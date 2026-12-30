@@ -8,24 +8,17 @@ in ExternalSecrets (`gemini` key); workloads deploy through ArgoCD:
 - `k8s/applications/istio-gateway.yaml` — LB ports (incl. the ax CLI listener)
 - `k8s/charts/support-cluster/templates/gateways.yaml` — gateway servers
 
+The substrate chat proof of concept lives in
+[`poc/substrate-chat/`](../poc/substrate-chat/README.md); run it with
+`task run-poc` and open http://127.0.0.1:4747.
+
 ## Access
 
-The CLI only speaks **plaintext gRPC** — it strips `https://` and dials
-insecure (`github.com/google/ax` `cmd/ax/main.go getAXClient`). Two working
-paths:
-
-| Path | `AX_SERVER` | Who |
-|---|---|---|
-| Gateway h2c (default) | `http://ax.syscd.space:18080` | machines in the tailnet |
-| kubectl tunnel | unset — auto-connects | machines outside the tailnet |
-
-Server resolution order: `--server` flag → `$AX_SERVER` → tunnel → `http://localhost:8080`.
+Use the tailnet VirtualService for API requests. For sandbox commands,
+set `ATENET_ROUTER_ADDR` to a trusted direct guest endpoint (host:port).
 
 ```bash
-# Tailnet machine (recommended)
 export AX_SERVER=http://ax.syscd.space:18080
-
-# Outside the tailnet — CLI spawns a port-forward on first command
 ax get tasks
 ```
 
@@ -35,8 +28,6 @@ ax get tasks
 - `https://ax.syscd.space:443` works for `curl`, but **not** for the CLI
   (insecure client + TLS listener → `error reading server preface:
   connection reset by peer`).
-- A stale tunnel shows in `ax tunnel list` as `Stale / Not responding`;
-  clear it with `ax tunnel stop`.
 
 ## Commands
 
@@ -57,7 +48,7 @@ Task lifecycle — new tasks start **Suspended**; resume schedules the worker:
 ```bash
 ax apply -f task.yaml        # create from manifest (or -f - for stdin)
 ax resume <name>             # resume a suspended task (also: resume task <name>)
-ax ssh <name>                # shell into the task's worker (debug: true required)
+ATENET_ROUTER_ADDR=${ATENET_ROUTER_ADDR:?} ax ssh <name>                # shell into the task's worker (debug: true required)
 ax delete task <name>        # delete — kind is required: task|workspace|model
 ```
 
@@ -100,9 +91,6 @@ models select the LLM provider (`gemini-flash` → google, key from ExternalSecr
 - **`error reading server preface ... connection reset by peer`** — the CLI
   dialed TLS. Set `AX_SERVER=http://ax.syscd.space:18080` (scheme `http://`,
   port `18080`).
-- **CLI hangs / no tunnel, no server** — auto-detect failed: check
-  `kubectl config current-context` is `admin@talos-default`, or set
-  `AX_SERVER` explicitly.
 - **After chart changes** — nothing syncs by hand: commit + push, wait for
   ArgoCD (`kubectl get application ax -n argocd`), verify with
   `AX_SERVER=... ax get tasks`. Never `kubectl apply`.

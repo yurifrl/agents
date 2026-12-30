@@ -4,7 +4,7 @@ Runnable `ax apply -f <file>` examples for the home-lab ax substrate. Each file
 is self-contained; run them in order for the full tour.
 
 ```bash
-export AX_SERVER=http://ax.syscd.space:18080   # or let the CLI auto-detect
+export AX_SERVER=http://ax.syscd.space:18080
 ```
 
 | File | Demonstrates |
@@ -21,7 +21,7 @@ New Tasks start **Suspended**; `resume` schedules the worker:
 ax apply -f 01-hello-task.yaml    # → Suspended (actor reserved, nothing runs)
 ax resume task ax-example-hello   # → Running; spec.command execs on the worker
 ax get task ax-example-hello      # phase: Suspended | Running | Succeeded | Failed
-ax ssh ax-example-hello -- cat /workspace/report.txt   # needs spec.debug: true
+ATENET_ROUTER_ADDR=${ATENET_ROUTER_ADDR:?} ax ssh ax-example-hello -- cat /workspace/report.txt   # needs spec.debug: true
 ax delete task ax-example-hello   # kind is required: task | workspace | model
 ```
 
