@@ -1,0 +1,32 @@
+# The agent itself is agent.yaml. These are the knobs.
+
+# -- When it checks the cluster (cron, UTC).
+schedule: "0 * * * *"
+
+# -- The model, as omp names it.
+model: openrouter/anthropic/claude-haiku-5.5
+# -- One check stops when it has spent this many USD or this much time.
+maxCost: 0.25
+maxTime: 8m
+
+discord:
+  # -- Post to Discord. While false, each message goes to the job's log.
+  # To turn it on, put the webhook URL in the 1Password item below, then set
+  # this to true.
+  enabled: false
+  item: cluster-watch
+  property: DISCORD_WEBHOOK_URL
+
+images:
+  # -- The sandbox's base image.
+  sandbox: ghcr.io/yurifrl/ax/claude-code:v0.4.0-rc.3@sha256:967f97e45b54c3f6ca466ff04f46ece8350fd55ec3eaedee6f0070fcef888369
+  # -- Runs run.ts. The chat image, because it already has bun and the ax client.
+  job: ghcr.io/yurifrl/ax/ax-server:chat-686a8b73b3fd467aeb47c5c8f16dc0a13bb0c23a@sha256:37bbe883b6b648b54d823258fa83fadae4737d28cc4da038b370255e1de4c876
+  # -- Runs `kubectl proxy`, the read-only door to the cluster.
+  kubectl: registry.k8s.io/kubectl:v1.37.1@sha256:b7cab618e281b1ee7484e7b706a96e2135fbb6e072c2a573a7dab4e87d7f2385
+
+# -- Tools installed in the sandbox.
+versions:
+  bun: 1.4.5
+  omp: 19.9.0
+  kubectl: v1.37.1

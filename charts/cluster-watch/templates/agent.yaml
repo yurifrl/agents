@@ -1,0 +1,10 @@
+# The agent and the program that wakes it, as the job mounts them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-watch
+data:
+  agent.yaml: |
+    {{- include "cluster-watch.render" (dict "root" . "name" (include "cluster-watch.name" .)) | nindent 4 }}
+  run.ts: |
+    {{- .Files.Get "run.ts" | nindent 4 }}

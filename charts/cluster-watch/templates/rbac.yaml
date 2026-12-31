@@ -1,0 +1,31 @@
+# What the agent can see. No wildcard, and no Secrets or ConfigMaps on purpose.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cluster-watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-watch
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, pods, pods/log, events, persistentvolumeclaims, services]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cluster-watch
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-watch}
+subjects:
+  - {kind: ServiceAccount, name: cluster-watch, namespace: {{ .Release.Namespace }}}

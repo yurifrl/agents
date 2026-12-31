@@ -1,0 +1,126 @@
+suite: cluster watch
+release:
+  namespace: cluster-watch
+templates:
+  - agent.yaml
+  - rbac.yaml
+  - cronjob.yaml
+  - network.yaml
+  - external-secret.yaml
+tests:
+  - it: lets the agent read, and nothing secret
+    template: rbac.yaml
+    documentSelector:
+      path: kind
+      value: ClusterRole
+    asserts:
+      - equal:
+          path: rules[*].verbs
+          value: [get, list]
+      - notContains:
+          path: rules[*].resources
+          content: secrets
+      - notContains:
+          path: rules[*].resources
+          content: configmaps
+      - notContains:
+          path: rules[*].resources
+          content: "*"
+      - notContains:
+          path: rules[*].apiGroups
+          content: "*"
+  - it: asks for no Discord secret by default
+    template: external-secret.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: imports only the webhook once Discord is enabled
+    template: external-secret.yaml
+    set:
+      discord.enabled: true
+    asserts:
+      - equal:
+          path: metadata.name
+          value: cluster-watch-discord
+      - equal:
+          path: spec.secretStoreRef
+          value: {kind: ClusterSecretStore, name: onepassword}
+      - equal:
+          path: spec.data
+          value:
+            - secretKey: webhook-url
+              remoteRef: {key: cluster-watch, property: DISCORD_WEBHOOK_URL}
+  - it: fails loudly when Discord is enabled but its secret is missing
+    template: cronjob.yaml
+    set:
+      discord.enabled: true
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[4]
+          value:
+            name: DISCORD_WEBHOOK_URL
+            valueFrom:
+              secretKeyRef: {name: cluster-watch-discord, key: webhook-url, optional: false}
+  - it: hands the cluster token to the proxy only
+    template: cronjob.yaml
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.automountServiceAccountToken
+          value: false
+      - lengthEqual:
+          path: spec.jobTemplate.spec.template.spec.initContainers
+          count: 1
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].volumeMounts
+          value:
+            - {name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      - lengthEqual:
+          path: spec.jobTemplate.spec.template.spec.containers
+          count: 1
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: agent, mountPath: /agent, readOnly: true}
+  - it: refuses writes and other hosts at the proxy
+    template: cronjob.yaml
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].args
+          content: --reject-methods=^(POST|PUT|PATCH|DELETE)$
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.initContainers[0].args
+          content: --accept-hosts=^cluster-watch\.cluster-watch\.svc\.cluster\.local$
+  - it: names the agent after its content, for the job and in the file
+    asserts:
+      - matchRegex:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env[0].value
+          pattern: ^cluster-watch-[0-9a-f]{8}$
+        template: cronjob.yaml
+      - matchRegex:
+          path: data["agent.yaml"]
+          pattern: "kind: Task\nmetadata: \\{ name: cluster-watch-[0-9a-f]{8},"
+        template: agent.yaml
+  - it: lets only the egress gateway reach the pod
+    template: network.yaml
+    documentSelector:
+      path: kind
+      value: NetworkPolicy
+    asserts:
+      - equal:
+          path: spec.podSelector
+          value:
+            matchLabels: {app: cluster-watch}
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.ingress
+          value:
+            - from:
+                - namespaceSelector:
+                    matchLabels: {kubernetes.io/metadata.name: ate-system}
+                  podSelector:
+                    matchLabels: {app: atenet-egress}
+              ports:
+                - {port: 8001}
+                - {port: 8080}

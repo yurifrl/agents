@@ -1,0 +1,5 @@
+apiVersion: v2
+name: cluster-watch
+description: An AI agent in a Substrate sandbox that checks the cluster every hour and reports what is broken.
+type: application
+version: 0.1.0

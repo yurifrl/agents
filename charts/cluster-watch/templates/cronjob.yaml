@@ -1,0 +1,93 @@
+# One pod per check: `run` wakes the agent and takes its report, `kubectl` is the
+# agent's read-only door to the cluster. Both ports close when the pod ends.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cluster-watch
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 2400 # past run.ts's own limits, so it can say what failed
+      template:
+        metadata:
+          labels: {app: cluster-watch}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: cluster-watch
+          # Only the proxy gets the token, through the volume below.
+          automountServiceAccountToken: false
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      # rpi01 is offsite and can't resolve cluster DNS.
+                      - {key: kubernetes.io/hostname, operator: NotIn, values: [rpi01]}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000 # so the proxy can read the token
+            seccompProfile: {type: RuntimeDefault}
+          initContainers:
+            # A native sidecar: it stops when `run` does, so the Job completes.
+            - name: kubectl
+              image: {{ .Values.images.kubectl | quote }}
+              restartPolicy: Always
+              args:
+                - proxy
+                - --address=0.0.0.0
+                - --port=8001
+                # Answer only to the name the sandbox calls, and only to reads.
+                - --accept-hosts=^{{ include "cluster-watch.host" . | replace "." "\\." }}$
+                - --reject-methods=^(POST|PUT|PATCH|DELETE)$
+              # TCP, because an HTTP probe would fail the host check.
+              startupProbe:
+                tcpSocket: {port: 8001}
+                periodSeconds: 1
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 256Mi}
+              volumeMounts:
+                - {name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+          containers:
+            - name: run
+              image: {{ .Values.images.job | quote }}
+              command: [bun, /agent/run.ts]
+              ports:
+                - {containerPort: 8080}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 20m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              env:
+                - {name: AGENT_NAME, value: {{ include "cluster-watch.name" . }}}
+                - {name: AGENT_FILE, value: /agent/agent.yaml}
+                - {name: AX_SERVER, value: "http://ax-server.ax-system.svc.cluster.local:8080"}
+                - {name: HOME, value: /tmp}
+                - name: DISCORD_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef: {name: cluster-watch-discord, key: webhook-url, optional: {{ not .Values.discord.enabled }}}
+              volumeMounts:
+                - {name: agent, mountPath: /agent, readOnly: true}
+          volumes:
+            - name: agent
+              configMap: {name: cluster-watch}
+            # What automount would have given every container.
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken: {path: token}
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items: [{key: ca.crt, path: ca.crt}]
