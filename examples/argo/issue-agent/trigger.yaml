@@ -1,0 +1,78 @@
+# New issue on GitHub -> webhook -> EventSource -> Sensor -> Workflow.
+# The same pattern as obsidian-sync in home-systems.
+apiVersion: argoproj.io/v1alpha1
+kind: EventBus
+metadata: { name: default, namespace: argo-workflows }
+spec:
+  jetstream: { version: latest, replicas: 3 }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: EventSource
+metadata: { name: duccs-issues, namespace: argo-workflows }
+spec:
+  service:
+    ports: [{ port: 12000, targetPort: 12000 }]
+  github:
+    issues:
+      repositories: [{ owner: yurifrl, names: [duccs] }]
+      events: [issues]
+      webhook: { endpoint: /webhook, port: "12000", method: POST }
+      webhookSecret: { name: issue-agent, key: GITHUB_WEBHOOK_SECRET }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata: { name: issue-agent, namespace: argo-workflows }
+spec:
+  template: { serviceAccountName: issue-agent-sensor }
+  dependencies:
+    - name: new-issue
+      eventSourceName: duccs-issues
+      eventName: issues
+      filters:
+        data:
+          - { path: body.action, type: string, value: [opened] }
+          # The repo is public: only the owner's issues may start the agent.
+          - { path: body.issue.author_association, type: string, value: [OWNER] }
+  triggers:
+    - template:
+        name: run-agent
+        k8s:
+          operation: create
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata: { generateName: issue-agent-, namespace: argo-workflows }
+              spec:
+                workflowTemplateRef: { name: issue-agent }
+                arguments:
+                  parameters: [{ name: issue, value: "" }]
+          parameters:
+            - src: { dependencyName: new-issue, dataKey: body.issue.number }
+              dest: spec.arguments.parameters.0.value
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: issue-agent-sensor, namespace: argo-workflows }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: issue-agent-sensor, namespace: argo-workflows }
+rules: [{ apiGroups: [argoproj.io], resources: [workflows], verbs: [create] }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: issue-agent-sensor, namespace: argo-workflows }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: issue-agent-sensor }
+subjects: [{ kind: ServiceAccount, name: issue-agent-sensor, namespace: argo-workflows }]
+---
+# From 1Password, vault Kubernetes.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: issue-agent, namespace: argo-workflows }
+spec:
+  secretStoreRef: { kind: ClusterSecretStore, name: onepassword }
+  data:
+    - { secretKey: GITHUB_TOKEN, remoteRef: { key: issue-agent, property: GITHUB_TOKEN } }
+    - { secretKey: GITHUB_WEBHOOK_SECRET, remoteRef: { key: issue-agent, property: GITHUB_WEBHOOK_SECRET } }
+    - { secretKey: OPENROUTER_API_KEY, remoteRef: { key: ax-openrouter, property: OPENROUTER_API_KEY } }

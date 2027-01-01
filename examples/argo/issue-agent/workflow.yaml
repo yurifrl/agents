@@ -1,0 +1,109 @@
+# issue-agent: reads one issue of yurifrl/duccs, changes the code, opens a pull
+# request. trigger.yaml starts it for every new issue. By hand:
+#
+#   argo submit -n argo-workflows --from workflowtemplate/issue-agent -p issue=12
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata: { name: issue-agent, namespace: argo-workflows }
+spec:
+  entrypoint: main
+  activeDeadlineSeconds: 2700
+  ttlStrategy: { secondsAfterCompletion: 604800 }
+  podMetadata: { labels: { app: issue-agent } }
+  arguments:
+    parameters: [{ name: issue }]
+  volumes: [{ name: out, emptyDir: {} }]
+  templates:
+    - name: main
+      inputs:
+        parameters: [{ name: issue }]
+      # Two containers in one pod. All they share is /out.
+      containerSet:
+        volumeMounts: [{ name: out, mountPath: /out }]
+        containers:
+          # Writes the change. It reads text from the internet, so it gets no
+          # GitHub token: it can only leave a patch and an explanation in /out.
+          - name: agent
+            image: oven/bun:1.4.4
+            resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 4Gi } }
+            env:
+              - { name: ISSUE, value: "{{inputs.parameters.issue}}" }
+              - name: OPENROUTER_API_KEY
+                valueFrom: { secretKeyRef: { name: issue-agent, key: OPENROUTER_API_KEY } }
+              - name: GOAL
+                value: |
+                  Resolve the GitHub issue in /tmp/issue.json. This is the repo it
+                  is about. Follow its AGENTS.md, except that there is nobody to
+                  ask: if the issue is unclear or needs a design decision, change
+                  nothing and say what you need to know.
+
+                  Find the cause and make the smallest clean change. Run only the
+                  tests for the files you touched, never the whole suite. Do not
+                  commit.
+
+                  Answer with the text of the pull request: what was wrong, what
+                  you changed, and what you ran to check it.
+            command: [bash, -euc]
+            args:
+              - |
+                apt-get -qq update && apt-get -qq install -y git curl ca-certificates >/dev/null
+                bun install -g @oh-my-pi/pi-coding-agent@19.9.0
+                curl -fsS -o /tmp/issue.json https://api.github.com/repos/yurifrl/duccs/issues/$ISSUE
+                git clone -q --depth 1 https://github.com/yurifrl/duccs /work && cd /work
+                bun install --frozen-lockfile
+
+                omp -p "$GOAL" --model openrouter/anthropic/claude-opus-5.6 \
+                  --approval-mode yolo --no-session --max-cost 3 --max-time 20m \
+                  </dev/null >/out/answer.md
+
+                git add -A && git diff --cached --binary origin/main >/out/change.patch
+
+          # Opens the pull request. It has the token, and runs nothing the agent
+          # wrote: it applies the patch to a fresh clone.
+          - name: pull-request
+            dependencies: [agent]
+            image: alpine:3.22
+            env:
+              - { name: ISSUE, value: "{{inputs.parameters.issue}}" }
+              - { name: GH_REPO, value: yurifrl/duccs }
+              - name: GH_TOKEN
+                valueFrom: { secretKeyRef: { name: issue-agent, key: GITHUB_TOKEN } }
+            command: [sh, -euc]
+            args:
+              - |
+                apk add -q git github-cli
+                # A link could point at this container's own token.
+                if [ -L /out/answer.md ] || [ -L /out/change.patch ]; then exit 1; fi
+
+                if [ ! -s /out/change.patch ]; then
+                  gh issue comment $ISSUE --body-file /out/answer.md
+                  exit
+                fi
+
+                gh auth setup-git
+                git clone -q --depth 1 https://github.com/$GH_REPO /work && cd /work
+                git switch -qc issue-$ISSUE
+                git apply --index /out/change.patch
+                git -c user.name=issue-agent -c user.email=issue-agent@localhost \
+                  commit -qm "Resolve issue #$ISSUE"
+                git push -q origin issue-$ISSUE
+
+                { cat /out/answer.md; printf '\n\nCloses #%s\n' $ISSUE; } >/tmp/body.md
+                gh pr create --head issue-$ISSUE --body-file /tmp/body.md \
+                  --title "$(gh issue view $ISSUE --json title --jq .title)"
+---
+# The pod may use the internet, not the home network or other apps.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: issue-agent, namespace: argo-workflows }
+spec:
+  endpointSelector: { matchLabels: { app: issue-agent } }
+  egress:
+    - toEntities: [kube-apiserver] # Argo reports the result there
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns }
+      toPorts: [{ ports: [{ port: "53", protocol: ANY }] }]
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      toPorts: [{ ports: [{ port: "443", protocol: TCP }, { port: "80", protocol: TCP }] }]
